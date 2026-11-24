@@ -596,8 +596,9 @@ than the endpoint's own message. To accept larger files, raise `spring.servlet.m
 the rest of `messaging.http`, `maxFrameSize`, `compression`, `allowExtensions`, `forceCloseTimeoutMillis` and
 `UseNettyThreadsForMessageProcessing`.
 
-These settings are not set in an endpoint's `config { }` block, which has no `maxFrameSize` (it fails to compile there). Set them in the router's
-[`websocketServer { }`](/develop/server-capabilities/runtime-configuration/genesis-router/#websocketserver) block (`genesis-router.kts`) and in the process's network config YAML.
+`maxFrameSize` and `compression` are not set in an endpoint's `config { }` block, which has no `maxFrameSize` (it fails to compile there). Set them in the router's
+[`websocketServer { }`](/develop/server-capabilities/runtime-configuration/genesis-router/#websocketserver) block (`genesis-router.kts`). The rest of `messaging.http`, `allowExtensions` and `forceCloseTimeoutMillis` are set in the process's
+[network config YAML](/develop/server-capabilities/runtime-configuration/service-encryption/network-configuration-yaml/).
 
 **Differences from native mode**
 
