@@ -180,9 +180,14 @@ To prevent clients connecting to the system on multiple nodes, you can enable `v
 When processing any FIX Logon message, the node checks the status and the write time of the corresponding `FIX_SESSION_STATUS` record in the Genesis database. If the record shows the session as connected, and the write time is within the period defined by `sessionStatusValidityPeriod`, the logon will be rejected.
 
 ### Setting session settings in code
+
+:::info Platform version
+`sessionSettings` requires **FIX 8.15.12** or later on 8.15, or **FIX 10.0.2** or later on 10.0.
+:::
+
 Use the `sessionSettings` block to set QuickFIXJ session settings from the gateway script, instead of in the QuickFIXJ config file. This is useful for values that are only available when the process starts, such as secrets.
 
-For example, in a Docker deployment, `{{SYSDEF}}` placeholders in a `.templt` config file are filled in when the image is built. A secret supplied when the container starts, for example a `GENESIS_SYSDEF_*` environment variable from `secrets.env`, never reaches the config file. You can read the secret from the system definition and set it in the script:
+For example, in a Docker deployment, [`genesisInstall`](/build-deploy-operate/operate/commands/#genesisinstall) replaces system definition tokens such as `{{DbHost}}` in a `.templt.cfg` file when the image is built. A secret supplied when the container starts, for example a `GENESIS_SYSDEF_*` environment variable from an `env_file` in Docker Compose, never reaches the config file. You can read the secret from the system definition and set it in the script:
 
 ```kotlin
 fix {
