@@ -1,0 +1,194 @@
+---
+title: 'Data Server memory and fan-out switches'
+sidebar_label: 'Memory and fan-out switches'
+id: fan-out-switches
+keywords: [dataserver, data server, performance, memory, fan-out, criteria, enrichment, derived fields, authorization, system property]
+tags:
+- dataserver
+- performance
+- memory
+- fan-out
+sidebar_position: 2
+---
+
+When a table or view changes, a [Data Server](/develop/server-capabilities/query-data/real-time-queries-data-server/) sends the update to every client subscribed to the query. Much of that work is the same for every client: evaluating the same criteria, building the same row payload, looking up the same enrichment, indexing the same rows for authorization. The switches on this page let the Data Server do that work once and share the result, which saves CPU and heap as the number of clients grows.
+
+Each switch only changes how the work is done, not what clients receive: with a switch on or off, every client gets the same rows. The switches let you turn a change off if you suspect it, or turn on the ones that are off by default.
+
+## Setting a switch
+
+The switches are JVM system properties of the Data Server process. They are not [system definition](/develop/server-capabilities/runtime-configuration/system-definition/) items, so an `item(name = "DataserverCriteriaGroupingEnabled", value = "true")` line in `genesis-system-definition.kts` has no effect. Pass them as `-D` options of the process instead, in any of these places:
+
+- the process's `<options>` tag in [`processes.xml`](/develop/server-capabilities/runtime-configuration/processes/);
+- the [`<PROCESS_NAME>_PROCESS_OPTIONS`](/develop/server-capabilities/runtime-configuration/system-definition/#overriding-processesxml-settings) system definition item, or its `GENESIS_SYSDEF_<PROCESS_NAME>_PROCESS_OPTIONS` environment variable, which replace the `<options>` tag;
+- the `JVM_OPTIONS` system definition item, which applies to every process.
+
+For example:
+
+```xml
+<process name="POSITION_DATASERVER">
+    <options>-Xmx2g -DRedirectStreamsToLog=true -DDataserverCriteriaGroupingEnabled=true -DDataserverRowPayloadSharingEnabled=true</options>
+    ...
+</process>
+```
+
+The Data Server reads the switches when it starts, so restart the process after you change one. A boolean switch is on only when its value is `true` (in any case); any other value turns it off.
+
+## Summary
+
+| Switch | Default | What it shares |
+|--------|---------|----------------|
+|[`DataserverCriteriaGroupingEnabled`](#criteria-grouping)|`false`|Evaluates each distinct criteria once per row for all the clients that use it|
+|[`DataserverRowPayloadSharingEnabled`](#row-payload-sharing)|`false`|Builds each row's payload once per update for all the clients that request the same fields|
+|[`DataserverRowPayloadSharingVerify`](#row-payload-sharing)|`false`|Shares payloads as above, and checks every shared payload against the client's own|
+|[`DataserverSharedEnrichmentEnabled`](#shared-enrichment-within-a-query)|`true`|Handles enrichment updates and lookups once per query, not once per client|
+|[`DataserverSharedEnrichmentSourcesEnabled`](#shared-enrichment-sources-across-queries)|`true`|Keeps one enrichment cache per enriched table or view, shared by the queries of the process|
+|[`DataserverDerivedFieldRecomputeEnabled`](#derived-field-recompute)|`true`|Recomputes old derived-field values on a modify instead of keeping them for each client|
+|[`DataserverDerivedFieldRecomputeSampleRate`](#derived-field-recompute)|`1024`|Checks the recompute on one row in this many|
+|[`DataserverSharedUserAuthIndex`](#shared-user-specific-authorization-index)|`false`|Keeps one authorization row index per query for `authKeyWithUserName` keys, instead of one per user|
+
+The switches are independent of each other, except where a section below says otherwise.
+
+## Criteria grouping
+
+**`DataserverCriteriaGroupingEnabled`**: default `false`.
+
+Clients that send the same `CRITERIA_MATCH` to a query already share one compiled criteria filter. Without grouping, each client still runs that filter over every inserted and modified row. With grouping, the Data Server runs each distinct filter once per row of the update and gives the result to every client that uses it.
+
+Grouping engages on its own, only when it pays: when the query has fewer than 0.70 distinct criteria per client that can be grouped. It disengages when that ratio reaches 0.77. The gap stops a single client logging on and off from switching it back and forth. When most clients send different criteria, grouping would cost more than it saves, so the Data Server evaluates the criteria per client as before.
+
+These clients are always evaluated on their own:
+
+- clients with no criteria;
+- clients whose criteria read [enriched](/develop/server-capabilities/query-data/real-time-queries-data-server/#enrich) fields, because each client has its own enriched row;
+- clients of a query whose permissioning uses an enriched filter or `filterWithUserName`.
+
+A criteria that uses `%GENESIS_USER_NAME%` becomes a different criteria for each user, so it only groups clients of the same user. Authorization stays per client in every case.
+
+**Measured benefit.** With 50 clients and a 1,024-row update, evaluating the criteria took 2.6 to 7 times less CPU when the clients shared one to ten criteria. In a full update, authorization still runs per client and dominates, so the end-to-end gain is about 1.05 to 1.2 times at realistic sharing. When every client has its own criteria, grouping is a loss (0.77 to 0.93 times), which is why it disengages.
+
+**Turn it on** when many users of a query send the same criteria, for example a shared default filter in a grid. The `dataserver_criteria_groups` [metric](/develop/server-capabilities/query-data/real-time-queries-data-server/#metrics), tagged with the query name, shows the number of distinct criteria held by a query; compare it with `user_count`. The metric is reported whether the switch is on or off, so you can check before you turn it on.
+
+## Row payload sharing
+
+**`DataserverRowPayloadSharingEnabled`**: default `false`.
+**`DataserverRowPayloadSharingVerify`**: default `false`.
+
+Without sharing, each client builds its own message payload for every row it is sent. An insert copies the whole row once per client. With sharing, the payload of an inserted or modified row is built once per update for all the clients that request the same set of fields (the same `FIELDS` in `DATA_LOGON`, or all fields), and each of those clients sends that payload.
+
+Limits and fallbacks:
+
+- A set of fields is only shared when at least two clients of the query request it. A client that is the only one with its set of fields builds its own payload.
+- A client only reuses an insert payload when its view of the row is the same: the same hidden fields and the same enriched values. Otherwise, it builds its own.
+- A modify payload is only shared between clients that have no enriched or hidden-field data for the row.
+- With fewer than two clients on a query, nothing is shared.
+
+`DataserverRowPayloadSharingVerify=true` turns sharing on, whatever the value of `DataserverRowPayloadSharingEnabled`. It also builds each client's own payload and compares the two. When they differ, it logs an error and fails that row for the client. Verify mode costs more CPU than sharing being off, so use it to check sharing against your own queries in a test environment, not in production.
+
+**Measured benefit.** For a tick of inserts to 200 clients that all request the same fields, building payloads fell from 99.2 ms to 14.7 ms of CPU, and allocation from 248 MB to 24 MB. When every client requests different fields, the cost was within 2.2% of sharing being off.
+
+**Turn it on** when many clients of a query request the same fields, which is the usual case for a grid that every user opens with the same columns.
+
+## Shared enrichment within a query
+
+**`DataserverSharedEnrichmentEnabled`**: default `true`.
+
+This switch applies to queries with an [`enrich`](/develop/server-capabilities/query-data/real-time-queries-data-server/#enrich) block. When it is on:
+
+- For enrichment that follows changes to the enriched table or view (with backwards joins), the query has one subscription to those changes for all its clients, instead of one per client. On each change, the query reads the cache once and sends each client only the rows it holds.
+- For enrichment that is looked up when rows are sent, each key is looked up once per update for all the clients of the query, instead of once per client.
+
+If a shared lookup fails, only the client that made it fails; the other clients waiting for it make their own lookup.
+
+**Measured benefit.** For a 1,000-row modify update enriched from 100 keys:
+
+| Clients | Lookups per update | Lookup CPU per update | Rows read per enrichment change | Enrichment change CPU |
+|---------|--------------------|-----------------------|---------------------------------|-----------------------|
+| 10 | 10 → 1 | 152 → 71 ms | 1,000 → 100 | 160 → 8.5 ms |
+| 50 | 50 → 1 | 381 → 203 ms | 5,000 → 100 | 67 → 37 ms |
+| 200 | 200 → 1 | 1,647 → 1,001 ms | 20,000 → 100 | 237 → 161 ms |
+
+These were measured against an in-memory database. Against a real database, each update also saves one round trip per extra client.
+
+**Turn it off** only to rule it out when you investigate a problem with enriched data. Each client then subscribes and looks up on its own, as in earlier versions.
+
+## Shared enrichment sources across queries
+
+**`DataserverSharedEnrichmentSourcesEnabled`**: default `true`.
+
+When several queries in one Data Server process enrich from the same table or view, in the same way (the same index, the same backwards joins and the same batching period), they share one enrichment cache and one subscription to changes on that table or view. The shared cache is released when the last query that uses it is closed.
+
+Only enrichment that follows changes (with backwards joins) is shared. Enrichment that is looked up when rows are sent is unaffected.
+
+This switch is independent of `DataserverSharedEnrichmentEnabled`: that switch shares work between the clients of one query; this one shares the cache between queries.
+
+**Measured benefit.** With five queries enriching from one view, each change to the view was processed once instead of five times. Each of those is a backwards join that reads the database. Heap held by the enrichment caches fell from 879 KiB to 128 KiB for 20,000 keys. Each query still re-reads the rows its own clients hold after a change.
+
+**Turn it off** only to rule it out when you investigate a problem with enriched data.
+
+## Derived field recompute
+
+**`DataserverDerivedFieldRecomputeEnabled`**: default `true`.
+**`DataserverDerivedFieldRecomputeSampleRate`**: default `1024`.
+
+To send only the derived fields that changed in a modify, the Data Server needs their old values. With the switch on, it doesn't keep those values for each client and row; it recomputes them from the previous version of the row when the row is modified. With the switch off, it keeps every derived value for each client and row, as in earlier versions, which uses more heap but no extra CPU.
+
+Recomputing is only correct when a derived field's value depends on nothing but the row, its enriched data and the user name. If a field reads the clock, a random source, the database or a service, declare it with `deterministic = false`. The Data Server keeps the values of those fields, and recomputes the rest:
+
+```kotlin
+query("ALL_TRADES", TRADE) {
+    derivedField("AGE_MILLIS", LONG, deterministic = false) {
+        System.currentTimeMillis() - data.tradeDate.millis
+    }
+}
+```
+
+The `deterministic` parameter is available on `derivedField` and `derivedFieldWithUserName` declared directly in the `query` block, as above, and in an [`enrich`](/develop/server-capabilities/query-data/real-time-queries-data-server/#enrich) block. Without it, a derived field is treated as deterministic.
+
+To catch a field that should have been declared non-deterministic, the Data Server keeps every value for one row in `DataserverDerivedFieldRecomputeSampleRate`, chosen by record ID, and compares the recomputed values with them. When they differ, it:
+
+- logs a warning, once per field per query, naming the field;
+- increments the `dataserver_derived_field_recompute_mismatch` metric, tagged with the query (`pal_data_server`) and the `field`;
+- uses the kept value, so that row's update is still correct.
+
+Set the sample rate to `1` to check every row, or to `0` to turn the check off. A value that is not a whole number falls back to `1024`. The sample rate has no effect when `DataserverDerivedFieldRecomputeEnabled` is `false`, because every value is kept anyway.
+
+If a derived field throws an exception when it is recomputed, the Data Server logs a warning once and treats the field as changed, so the client gets its new value.
+
+**Measured benefit.** Heap per client row fell from 168 to 56 bytes with 3 derived fields, and from 1,193 to 57 bytes with 34 derived fields. A modify costs 5 to 7% more CPU for the recompute.
+
+**Turn it off** if a mismatch warning shows that a field gives different values and you can't change its declaration straight away.
+
+## Shared user-specific authorization index
+
+**`DataserverSharedUserAuthIndex`**: default `false`.
+
+For a user-specific authorization key, the Data Server keeps an index of which rows each key covers. Without this switch, it keeps a full index for every user of the query, and applies each update to every user's index, so memory and CPU grow with users × rows. With the switch on, the query keeps one index on the part of the key that doesn't depend on the user, and routes each authorization change to the user it names.
+
+This only applies to keys declared with the field form of `authKeyWithUserName`, where the key is made of fields of the query's table or view and the user name, marked by `USER_NAME`:
+
+```kotlin
+permissioning {
+    auth("TRADER_COUNTERPARTY") {
+        authKeyWithUserName(TRADE.COUNTERPARTY_ID, USER_NAME)
+    }
+}
+```
+
+`USER_NAME` can come first, last or in the middle. Keys declared with the lambda form, `authKeyWithUserName { key(...) }`, and enriched authorization keys keep a per-user index whatever the switch says. To use the shared index, move a lambda key whose parts are plain fields and the user name to the field form; the keys it produces are the same.
+
+Limits:
+
+- The index is kept only while the query has at least one user.
+- A user can receive authorization changes for rows that its own criteria filtered out. The Data Server checks the criteria again, so the rows that each client sees are unchanged.
+- Authorization changes for all users of a query go through one loop. A client that is very slow to take its changes can delay them for the other users of that query.
+
+**Measured benefit.** For 10,000 rows with one row per key, and an update that moves 1,000 keys:
+
+| Users | Index heap (off → on) | Update CPU (off → on) |
+|-------|-----------------------|-----------------------|
+| 10 | 7.2 → 0.7 MiB | 5.5 → 1.8 ms |
+| 100 | 72.2 → 0.7 MiB | 86 → 1.2 ms |
+| 1,000 | 721.8 → 0.7 MiB | 1,261 → 0.8 ms |
+
+**Turn it on** for queries with many users and `authKeyWithUserName` keys.
