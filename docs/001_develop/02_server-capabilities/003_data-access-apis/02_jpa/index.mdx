@@ -40,7 +40,7 @@ Use this starter where ORM-style entity/repository code — Spring Data query de
 | Write propagation to `UpdateQueue` | Built into every write call | Via a Hibernate integrator, registered on the same insert/update/delete events |
 | Listening to `UpdateQueue` changes | `UpdateQueue` table subscriptions | `@UpdateQueueListener` methods on Spring beans — see [Listening to UpdateQueue changes](#listening-to-updatequeue-changes) |
 | Auditing | Explicit `entity.toAuditEntity(...)` call made by the caller | Automatic, in the same transaction as the write, for entities implementing `JpaAuditableEntity` |
-| Concurrency control | System-definition `DbOptimisticConcurrencyMode` check, enforced by the API on modify/delete | None — see [Optimistic concurrency](#optimistic-concurrency) below |
+| Concurrency control | System-definition `DbOptimisticConcurrencyMode` check, enforced by the API on modify/delete | The same `DbOptimisticConcurrencyMode` settings, enforced by Hibernate with `TIMESTAMP` as the entity's `@Version` — see [Optimistic concurrency](#optimistic-concurrency) below |
 
 ## Getting set up
 
@@ -102,7 +102,7 @@ alongside a generated repository extending one of the `GenesisJpaRepository` bas
 interface PositionRepository : GenesisJpaRepository.Nullable<Position, String>
 ```
 
-Using it needs nothing beyond `@Autowired` (or constructor injection); `GenesisDataConfig`'s beans and Spring Data JPA's own repository factory do the rest. Calling `save` on a new entity inserts; calling it on a loaded entity updates:
+Using it needs nothing beyond `@Autowired` (or constructor injection); `GenesisDataConfig`'s beans and Spring Data JPA's own repository factory do the rest. Calling `save` on a new entity inserts; calling it on a loaded entity updates. When [optimistic concurrency](#optimistic-concurrency) is on for the table, the update is rejected if the row has changed since the entity was loaded:
 
 <Tabs defaultValue="kotlin" values={[{ label: 'Kotlin', value: 'kotlin', }, { label: 'Java', value: 'java', }]}>
 <TabItem value="kotlin">
@@ -458,7 +458,229 @@ To check transaction state programmatically — for example, to assert a method 
 
 ## Optimistic concurrency
 
-The Spring JPA layer does no optimistic concurrency checking. It doesn't generate `@Version` annotations, it doesn't read the `DbOptimisticConcurrencyMode` setting, and nothing links the two. Those settings apply to the [classic Genesis data access APIs](/develop/server-capabilities/data-access-apis/gpal-java#optimistic-concurrency) and haven't been ported to Spring yet.
+Optimistic concurrency stops a write from overwriting a change it hasn't seen. JPA repositories follow the same [`DbOptimisticConcurrencyMode` and `DbOptimisticConcurrencyTable_` settings](/develop/server-capabilities/data-access-apis/gpal-java#configuration) as the classic data access APIs, and use the same version: the row's `TIMESTAMP`. There is nothing to configure on the JPA side and nothing to add to your entities.
+
+### How it works
+
+Every write gives a row a new `TIMESTAMP` (see [Timestamps](/develop/server-capabilities/data-access-apis/gpal-java#timestamps)), whichever API made it. Every entity inherits `timestamp` from its `GenesisJpaEntity` base class, and that property is the entity's Hibernate `@Version`:
+
+- When you load an entity, it carries the row's current `TIMESTAMP`.
+- When you save or delete it, Hibernate only changes the row if its `TIMESTAMP` still has that value. If another write got there first, the save or delete is rejected and the transaction rolls back.
+- Because the check is on `TIMESTAMP`, a stale JPA save is rejected whether the row was last changed through JPA, a classic `entityDb` call, a GPAL event handler, DbMon or another process.
+
+On a table whose mode is `NONE`, the version mapping is removed when the application starts. Saves are not compared and the last write wins. `TIMESTAMP` still gets a new value on every write, so the classic APIs and other processes see the same values as before.
+
+### What each mode does
+
+A JPA `save` decides between insert and update from the entity itself: an entity with neither a `TIMESTAMP` nor a record ID is new, and anything else is an existing row. So under `LAX` and `STRICT`, an entity that names an existing row needs its `TIMESTAMP`.
+
+| You save or delete | `NONE` | `LAX` | `STRICT` |
+|---|---|---|---|
+| A loaded entity, after another write has changed the row | Saved; the last write wins | Rejected as stale | Rejected as stale |
+| An entity carrying the key and the `TIMESTAMP` last read | Updated | Updated if the `TIMESTAMP` is still current; otherwise rejected as stale | As `LAX` |
+| An entity carrying the key of a stored row and no `TIMESTAMP`, on a table keyed on its own fields | Treated as an insert, which fails. Where the caller sets the key, it fails on the table's unique index (`DataIntegrityViolationException`). Where the key is generated, Hibernate rejects it first with "Detached entity passed to persist" (`InvalidDataAccessApiUsageException`) | Rejected: the error says a row with that key already exists and asks for its `TIMESTAMP` | As `LAX` |
+| An entity carrying its record ID and no `TIMESTAMP`, on a table keyed on `RECORD_ID` | Updated | Updated without a check: the stored `TIMESTAMP` is used | Rejected: `TIMESTAMP` is required |
+| `delete` of an entity carrying a `TIMESTAMP` (loaded, or from an event) | Deleted | Deleted if the `TIMESTAMP` is still current; otherwise rejected as stale. If the row has already been deleted, nothing happens and no error is raised | As `LAX` |
+| `delete` of an entity carrying only its key | The stored row is deleted without a check | As `NONE` | Rejected: `TIMESTAMP` is required |
+| `deleteByPk` | Deleted | Deleted without a check | Deleted without a check |
+
+To modify a row under `LAX` or `STRICT`, either load it, change it and save it, or build the entity from the key and the `TIMESTAMP` the caller last read.
+
+`LAX` is stricter here than in the classic APIs. A classic `modify` without a `TIMESTAMP` is applied unchecked under `LAX`, because the API call already says it is a modify. A JPA `save` with only the key can't be told apart from an insert, so it is rejected rather than guessed at.
+
+After a successful `save`, use the entity it returns. It carries the new `TIMESTAMP`; the instance you passed in may not, and saving that instance again is then rejected as stale.
+
+### Handling errors
+
+The errors are Spring exceptions, not the `GenesisDatabaseWriteException` the classic APIs throw:
+
+| Failure | Exception |
+|---|---|
+| The row has changed since the entity was read | `OptimisticLockingFailureException` (`org.springframework.dao`), in practice its subclass `ObjectOptimisticLockingFailureException` |
+| `TIMESTAMP` missing under `STRICT`, or the key of a stored row given without a `TIMESTAMP` | `InvalidDataAccessApiUsageException` (`org.springframework.dao`), wrapping the repository's `IllegalArgumentException` and keeping its message |
+
+Without an outer transaction, `save` and `delete` throw these directly. Inside an outer `@Transactional` method, a stale entity is usually caught at the `save` call, but a write that lands between the `save` and the commit is only caught when Hibernate flushes, so the exception can come from the commit instead. Either way, the whole transaction rolls back.
+
+<Tabs defaultValue="kotlin" values={[{ label: 'Kotlin', value: 'kotlin', }, { label: 'Java', value: 'java', }]}>
+<TabItem value="kotlin">
+
+```kotlin
+import org.springframework.dao.OptimisticLockingFailureException
+
+fun updateQuantity(positionId: String, quantity: Int) {
+    val position = positionRepository.findByPk(positionId) ?: return
+    position.quantity = quantity
+    try {
+        positionRepository.save(position)
+    } catch (e: OptimisticLockingFailureException) {
+        LOG.warn("Position $positionId changed since it was read", e)
+        // Reload and retry, or report the conflict to the caller
+    }
+}
+```
+
+</TabItem>
+<TabItem value="java">
+
+```java
+import org.springframework.dao.OptimisticLockingFailureException;
+
+public void updateQuantity(String positionId, int quantity) {
+    Position position = positionRepository.findByPk(positionId);
+    if (position == null) {
+        return;
+    }
+    position.setQuantity(quantity);
+    try {
+        positionRepository.save(position);
+    } catch (OptimisticLockingFailureException e) {
+        LOG.warn("Position " + positionId + " changed since it was read", e);
+        // Reload and retry, or report the conflict to the caller
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+### Event handlers
+
+A [Spring event handler](/develop/server-capabilities/core-business-logic-event-handler/spring) can take a generated entity as its payload and save it. The front end sends the row's key, the fields it changed and the `TIMESTAMP` it last read, and the repository does the check:
+
+<Tabs defaultValue="kotlin" values={[{ label: 'Kotlin', value: 'kotlin', }, { label: 'Java', value: 'java', }]}>
+<TabItem value="kotlin">
+
+```kotlin
+import global.genesis.eventhandler.spring.annotation.EventMapping
+import global.genesis.eventhandler.spring.annotation.GenesisEventController
+
+@GenesisEventController("POSITION")
+class PositionEventController(
+    private val positionRepository: PositionRepository,
+) {
+    @EventMapping("INSERT")
+    fun insert(position: Position) {
+        positionRepository.save(position)
+    }
+
+    @EventMapping("MODIFY")
+    fun modify(position: Position) {
+        positionRepository.save(position)
+    }
+
+    @EventMapping("DELETE")
+    fun delete(position: Position) {
+        positionRepository.delete(position)
+    }
+}
+```
+
+</TabItem>
+<TabItem value="java">
+
+```java
+import global.genesis.eventhandler.spring.annotation.EventMapping;
+import global.genesis.eventhandler.spring.annotation.GenesisEventController;
+
+@GenesisEventController("POSITION")
+public class PositionEventController {
+
+    private final PositionRepository positionRepository;
+
+    public PositionEventController(PositionRepository positionRepository) {
+        this.positionRepository = positionRepository;
+    }
+
+    @EventMapping("INSERT")
+    public void insert(Position position) {
+        positionRepository.save(position);
+    }
+
+    @EventMapping("MODIFY")
+    public void modify(Position position) {
+        positionRepository.save(position);
+    }
+
+    @EventMapping("DELETE")
+    public void delete(Position position) {
+        positionRepository.delete(position);
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+With the table in `LAX` or `STRICT` mode:
+
+- `EVENT_POSITION_MODIFY` with the key and the current `TIMESTAMP` updates the row. With an out-of-date `TIMESTAMP` it is nacked and the row is unchanged. If the row has since been deleted, it is nacked and the row is not recreated.
+- `EVENT_POSITION_MODIFY` with the key and no `TIMESTAMP` is nacked, because the row already exists.
+- `EVENT_POSITION_DELETE` with the key and the current `TIMESTAMP` deletes the row. If someone else has already deleted the row, the event is acked and does nothing. Under `STRICT`, a delete without a `TIMESTAMP` is nacked.
+- `EVENT_POSITION_INSERT` without a `TIMESTAMP` inserts as usual. `TIMESTAMP` stays optional on the event's schema even under `STRICT`, so that one payload type serves inserts and modifies; the repository enforces it for existing rows.
+
+The `TIMESTAMP` field is on the event's schema only when the process's own `DbOptimisticConcurrencyMode` is `LAX` or `STRICT`, as for [GPAL event handlers](/develop/server-capabilities/core-business-logic-event-handler/gpal-java#optimistic-concurrency). Otherwise an event that carries `TIMESTAMP` is rejected by the schema ("property 'TIMESTAMP' is not defined in the schema") and the row is unchanged. If you only use `DbOptimisticConcurrencyTable_` settings, set `DbOptimisticConcurrencyMode` on the event handler's process too, in its `<options>` or `configOverridesFile` (see [Global configuration](/develop/server-capabilities/data-access-apis/gpal-java#global-configuration)).
+
+A rejected write reaches the handler's default exception mapping as one of the Spring exceptions above, so the nack carries `INTERNAL_ERROR` and the exception's message. To send the front end a clearer error, map the exception with an [`@EventExceptionHandler`](/develop/server-capabilities/core-business-logic-event-handler/spring#acknowledgement--rejection):
+
+<Tabs defaultValue="kotlin" values={[{ label: 'Kotlin', value: 'kotlin', }, { label: 'Java', value: 'java', }]}>
+<TabItem value="kotlin">
+
+```kotlin
+import global.genesis.eventhandler.spring.annotation.EventControllerAdvice
+import global.genesis.eventhandler.spring.annotation.EventExceptionHandler
+import global.genesis.message.core.error.ErrorCode
+import global.genesis.message.core.error.StandardError
+import global.genesis.message.core.event.EventReply
+import org.springframework.dao.OptimisticLockingFailureException
+
+@EventControllerAdvice
+class OptimisticConcurrencyAdvice {
+
+    @EventExceptionHandler([OptimisticLockingFailureException::class])
+    fun onStale(ex: OptimisticLockingFailureException): EventReply =
+        StandardError(
+            ErrorCode.OPTIMISTIC_CONCURRENCY_ERROR,
+            "The record has changed since you read it. Refresh and try again.",
+        ).toEventNackError()
+}
+```
+
+</TabItem>
+<TabItem value="java">
+
+```java
+import global.genesis.eventhandler.spring.annotation.EventControllerAdvice;
+import global.genesis.eventhandler.spring.annotation.EventExceptionHandler;
+import global.genesis.message.core.error.ErrorCode;
+import global.genesis.message.core.error.StandardError;
+import global.genesis.message.core.event.EventReply;
+import org.springframework.dao.OptimisticLockingFailureException;
+
+@EventControllerAdvice
+public class OptimisticConcurrencyAdvice {
+
+    @EventExceptionHandler({OptimisticLockingFailureException.class})
+    public EventReply onStale(OptimisticLockingFailureException ex) {
+        return new EventReply.EventNack(new StandardError(
+                ErrorCode.OPTIMISTIC_CONCURRENCY_ERROR,
+                "The record has changed since you read it. Refresh and try again."));
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+For the front end to send the `TIMESTAMP` it last read, the Data Server query or Request Server behind the grid must include `TIMESTAMP`. See [Linking the front end](/develop/server-capabilities/data-access-apis/gpal-java#linking-the-front-end).
+
+### If you are upgrading
+
+Apps that used JPA repositories before optimistic concurrency reached them may see these changes:
+
+- An unsaved entity's `timestamp` is `-1`, not `0`. It is still left out of JSON until the entity is saved. Code that tested `timestamp == 0L` to spot a new entity should use `isNew()`.
+- Under `STRICT`, saving an entity that carries its record ID but no `TIMESTAMP`, or deleting an entity that carries only its key, now throws, where it used to update or delete the row.
+- Under `LAX` and `STRICT`, saving a new entity whose key already exists throws an error naming the key, instead of a unique-index violation or Hibernate's "Detached entity passed to persist".
+- Under `LAX` and `STRICT`, saving an entity loaded before another write changed the row now throws, where it used to overwrite that change.
 
 ## See also
 

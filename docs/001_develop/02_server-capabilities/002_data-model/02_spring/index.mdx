@@ -171,7 +171,9 @@ Every generated entity extends one of three `@MappedSuperclass` shapes nested un
 | `GenesisJpaEntity.WithRecordIdPrimaryKey` | The dictionary's sole primary-key field is literally named `RECORD_ID` | `pk: Long` *is* the framework `recordId` itself; `recordId` is exposed only as a `@Transient` convenience getter |
 | `GenesisJpaEntity.WithRecordIdCompositeKey<PK>` | The primary key is composite and includes `RECORD_ID` | The `@EmbeddedId` class extends `RecordIdCompositeKey`, folding `recordId` into the embedded key |
 
-All shapes implement Spring Data's `Persistable<PK>`: `isNew()` is `recordId == 0L`, and `getId()` returns `null` while `recordId == 0L`. This is needed because Hibernate cannot infer new-vs-existing from primary-key nullness once Genesis's own ID generators have already filled in the key before Hibernate's own callback runs.
+All shapes implement Spring Data's `Persistable<PK>`: `isNew()` is true while the entity has neither a record ID (`recordId == 0L`) nor a timestamp (`timestamp <= 0L`), and `getId()` returns `null` while `isNew()` is true. This is needed because Hibernate cannot infer new-vs-existing from primary-key nullness once Genesis's own ID generators have already filled in the key before Hibernate's own callback runs. Counting a timestamp as well as a record ID lets an entity built from an event payload, carrying the row's key and `TIMESTAMP` but no record ID, be saved as an update.
+
+In every shape, `timestamp` is annotated `@Version`: it is the version Hibernate checks for [optimistic concurrency](/develop/server-capabilities/data-access-apis/jpa#optimistic-concurrency). An unsaved entity's `timestamp` is `-1`, because Hibernate only generates an initial version when the starting value is negative. It is left out of JSON until the entity has been saved.
 
 For example, a table whose primary key *is* the framework `recordId` (no declared primary-key field of its own) generates the second shape:
 
@@ -192,7 +194,7 @@ public class WithRecIdPk @JvmOverloads constructor(
 
 Note the `if (this.pk == 0L) return false` guard in `equals()` — an unsaved (`recordId == 0`) instance is never equal to anything, including another unsaved instance, mirroring `isNew()`/`getId()`.
 
-`recordId`, `timestamp`, and the primary key on `WithRecordIdPrimaryKey` are never set directly by application code; they are populated by the ID generators described below. Test fixtures or migration code that legitimately needs to set them directly can use `GenesisJpaHelper`, a small utility with one overload per key shape.
+`recordId`, `timestamp`, and the primary key on `WithRecordIdPrimaryKey` are never set directly by application code; they are populated by the ID generators described below. The one way `timestamp` arrives from outside is in JSON: it can be read from an event payload, so that a caller can send the `TIMESTAMP` it last read. Test fixtures or migration code that legitimately needs to set them directly can use `GenesisJpaHelper`, a small utility with one overload per key shape.
 
 A required (non-nullable) column whose JPA type isn't primitive and that has no dictionary default — for example a `notNull()` `STRING` or `BIGDECIMAL` field — is generated as a `lateinit var` rather than a plain property, together with a companion `isXxxSet` accessor (for example `isOtherSet` for a field named `other`) that reports whether the property has been initialized; reading it beforehand throws `UninitializedPropertyAccessException`. A required primitive column (`INT`, `LONG`, `BOOLEAN`, and so on) is unaffected and gets a plain, zero-valued property instead, the way `SimpleTable.simpleId` does in [Example configuration](#example-configuration).
 
@@ -356,7 +358,7 @@ public class WithRecIdPkComposite(/* ... */) :
 | Annotation | Behaviour |
 |---|---|
 | `@GenesisRecordId` | On insert only: reuses a nonzero current value if present, otherwise generates one from the platform's flake/timer ID source. |
-| `@GenesisTimestamp` | On insert, reuses the entity's `recordId` as the timestamp; on update, generates a fresh value. Requires `recordId` to be declared before `timestamp` on the entity, since Hibernate must generate `recordId` first — true of every base-class shape, but a hazard if you hand-write an entity. |
+| `@GenesisTimestamp` | On insert, `TIMESTAMP` gets the same value as `RECORD_ID`; on update, a fresh value is generated. On a table with [optimistic concurrency](/develop/server-capabilities/data-access-apis/jpa#optimistic-concurrency) on, the timestamp is also the entity's `@Version`, and which of the two generators produces the shared value on insert depends on the entity's shape. On a table in `NONE` mode, `recordId` must be generated first, so it must be declared before `timestamp` on the entity — true of every base-class shape, but a hazard if you hand-write an entity. |
 | `@GenesisUUID` | On insert: reuses a non-empty current value, otherwise generates a random UUID string. |
 | `@GenesisFrameworkSequence(sequence, id)` | On insert, delegates to a pluggable sequence generator, matching the platform's `sequence` field modifier in the [data model](/develop/server-capabilities/data-model/gpal-java/#sequence). |
 | `@DbSequenceValue(sequence, incrementSize)` | Wraps Hibernate's native sequence generator for an ordinary (non-primary-key) auto-incrementing value. |

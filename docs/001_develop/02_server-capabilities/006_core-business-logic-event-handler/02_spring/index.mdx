@@ -497,6 +497,10 @@ public class ExplodingEventHandler {
 
 `EventReply.EventNack`'s primary constructor takes `warning` before `error` (`EventNack(warning: List<GenesisError> = ..., error: List<GenesisError> = ...)`), which is easy to get backwards positionally from Java — the vararg secondary constructor (`EventNack(vararg error: GenesisError)`) shown above maps unambiguously onto `error` instead.
 
+### Optimistic concurrency
+
+A handler whose payload is a generated JPA entity can pass it straight to the repository's `save` or `delete`. When the table has optimistic concurrency on, the payload can carry the `TIMESTAMP` the caller last read, and a stale modify or delete is nacked. See [Data access APIs (JPA): Event handlers](/develop/server-capabilities/data-access-apis/jpa#event-handlers) for an example, which settings put `TIMESTAMP` on the event's schema, and how to map the rejection to a clearer nack.
+
 ### Triggering other events
 
 A handler can call another event from within its own commit logic by injecting an `EventProvider` — a suspending variant (`global.genesis.eventhandler.spring.service.EventProvider`) for `suspend` call sites, and a blocking one (`global.genesis.eventhandler.spring.service.blocking.EventProvider`) for everything else, including Java:
