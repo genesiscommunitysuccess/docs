@@ -221,6 +221,6 @@ The gateway fails to start if:
 
 :::note
 - `sessionSettings` does not apply to database-driven sessions created from the `FIX_SESSION` table.
-- `sessionSettings` is ignored if `disableConfigGateways` is true.
+- `sessionSettings` is not applied if `disableConfigGateways` is true. Its values are still checked, so a null or blank value or a setting that identifies a session still stops the gateway from starting.
 - QuickFIXJ replaces `${name}` in setting values with the Java system property `name` when it reads them. Avoid values that contain `${...}`.
 :::
