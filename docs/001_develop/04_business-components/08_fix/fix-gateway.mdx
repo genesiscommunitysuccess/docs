@@ -178,3 +178,49 @@ Session status validation is a feature that was introduced for applications runn
 To prevent clients connecting to the system on multiple nodes, you can enable `validateSessionStatusOnLogon`. This causes the node that has an active session to update the `FIX_SESSION_STATUS` table every *N* milliseconds, where N is defined by `updateSessionStatusInterval` configuration key.
 
 When processing any FIX Logon message, the node checks the status and the write time of the corresponding `FIX_SESSION_STATUS` record in the Genesis database. If the record shows the session as connected, and the write time is within the period defined by `sessionStatusValidityPeriod`, the logon will be rejected.
+
+### Setting session settings in code
+
+:::info Platform version
+`sessionSettings` requires **FIX 8.15.12** or later on 8.15, or **FIX 10.0.2** or later on 10.0.
+:::
+
+Use the `sessionSettings` block to set QuickFIXJ session settings from the gateway script, instead of in the QuickFIXJ config file. This is useful for values that are only available when the process starts, such as secrets.
+
+For example, in a Docker deployment, [`genesisInstall`](/build-deploy-operate/operate/commands/#genesisinstall) replaces system definition tokens such as `{{DbHost}}` in a `.templt.cfg` file when the image is built. A secret supplied when the container starts, for example a `GENESIS_SYSDEF_*` environment variable from an `env_file` in Docker Compose, never reaches the config file. You can read the secret from the system definition and set it in the script:
+
+```kotlin
+fix {
+    quickFixConfig = GenesisPaths.genesisHome() + "generated/cfg/bbg-quickfix.cfg"
+
+    sessionSettings {
+        // Applies to every session in the QuickFIXJ config
+        set("SocketKeyStorePassword", systemDefinition.get("FIX_SESSION_BBG_SocketKeyStorePassword").orElse(null))
+
+        // Applies to one session only, and takes precedence over values set for every session
+        session("FIX.4.4:SENDER->BBG") {
+            set("SocketKeyStore", "bbg-keystore.jks")
+        }
+    }
+}
+```
+
+The ID passed to `session` is the QuickFIXJ session ID, for example `FIX.4.4:SENDER->BBG`. This is the same ID that QuickFIXJ shows in its logs. If the ID is not found, the error lists the session IDs in the config. For an acceptor template, use the wildcard ID, for example `FIX.4.4:SENDER->*`.
+
+Values set in `sessionSettings`:
+
+- take precedence over the same setting in the QuickFIXJ config file or `connectionDetails`
+- apply to sessions from the QuickFIXJ config file or `connectionDetails`, including dynamic sessions created from an acceptor template
+- are not written to the logs; only the setting names are logged
+
+The gateway fails to start if:
+
+- a value is null or blank, for example because the system definition value it is read from is not set
+- `session` refers to a session that is not in the QuickFIXJ config
+- you set a setting that identifies a session: `BeginString`, `SenderCompID`, `SenderSubID`, `SenderLocationID`, `TargetCompID`, `TargetSubID`, `TargetLocationID` or `SessionQualifier`. Set these in the QuickFIXJ config file or `connectionDetails`.
+
+:::note
+- `sessionSettings` does not apply to database-driven sessions created from the `FIX_SESSION` table.
+- `sessionSettings` is not applied if `disableConfigGateways` is true. Its values are still checked, so a null or blank value or a setting that identifies a session still stops the gateway from starting.
+- QuickFIXJ replaces `${name}` in setting values with the Java system property `name` when it reads them. Avoid values that contain `${...}`.
+:::
