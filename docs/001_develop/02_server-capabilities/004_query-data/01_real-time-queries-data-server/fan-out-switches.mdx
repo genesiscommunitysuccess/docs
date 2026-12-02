@@ -46,8 +46,9 @@ The Data Server reads the switches when it starts, so restart the process after 
 |[`DataserverDerivedFieldRecomputeEnabled`](#derived-field-recompute)|`true`|Recomputes old derived-field values on a modify instead of keeping them for each client|
 |[`DataserverDerivedFieldRecomputeSampleRate`](#derived-field-recompute)|`1024`|Checks the recompute on one row in this many|
 |[`DataserverSharedUserAuthIndex`](#shared-user-specific-authorization-index)|`false`|Keeps one authorization row index per query for `authKeyWithUserName` keys, instead of one per user|
+|[`DataserverAuthBitmapVerdicts`](#authorization-bitmap-verdicts)|`true`|With the shared index on, authorizes each updated row for all the clients of a query with one bitmap read|
 
-The switches are independent of each other, except where a section below says otherwise.
+The switches are independent of each other, except where a section below says otherwise. `DataserverAuthBitmapVerdicts` only has an effect when `DataserverSharedUserAuthIndex` is on.
 
 ## Criteria grouping
 
@@ -192,3 +193,30 @@ Limits:
 | 1,000 | 721.8 → 0.7 MiB | 1,261 → 0.8 ms |
 
 **Turn it on** for queries with many users and `authKeyWithUserName` keys.
+
+## Authorization bitmap verdicts
+
+**`DataserverAuthBitmapVerdicts`**: default `true`.
+
+This is a sub-switch of [`DataserverSharedUserAuthIndex`](#shared-user-specific-authorization-index). It has no effect unless `DataserverSharedUserAuthIndex=true`.
+
+With the shared index, the Data Server can also keep a bitmap for each authorization entity: one bit per user of the query, set when the user is authorized. When a row is inserted or modified, the Data Server reads the row's bitmap once and gives the bit to every client of the query, instead of each client checking the authorization map itself.
+
+A query uses bitmap verdicts only when its whole permission chain is decided by the key:
+
+- the shared index applies to it, so its key is declared with the field form of `authKeyWithUserName`;
+- it has a single `auth` block, with no `filter` and no `hideFields`;
+- its key isn't unique to each row, that is, the key fields don't cover a primary or unique index.
+
+Other queries, and rows whose entity has no bitmap yet, are authorized per client as before.
+
+Limits and fallbacks:
+
+- The bitmap is read when the update reaches the query, before the authorization change that may follow it. If a user's access changes in between, the client applies the verdict it was given for that update, and then gets an authorization update that corrects it straight away. For example, a row can stay visible for one update after its access was revoked.
+- To recover from a missed authorization event, the Data Server re-reads the bitmap from the authorization map while the entity's rows are updated: the users whose bit is set at most once a second, and every user at most once every 30 seconds. A bit that is wrongly set is corrected within about a second of the next update to the entity; a bit that is wrongly clear is corrected within 30 seconds.
+- If the authorization map can't be read for an entity, the Data Server logs a warning and authorizes that entity's rows per client.
+- Bitmaps are only kept for queries that have used them in an update.
+
+**Measured benefit.** For 2,000 rows with 10 rows per key and 10% of keys granted, authorizing an updated row took 2.8 times less CPU at 10 clients (374 → 133 ns per row), 6.4 times less at 100 clients (3,936 → 610 ns) and 12.3 times less at 1,000 clients (46,294 → 3,754 ns). These were measured against an in-memory authorization map; against the LMDB or Chronicle maps, each saved read costs more.
+
+**Turn it off** to rule it out when you investigate authorization updates on a query that uses the shared index. The shared index stays on, and each client checks the authorization map itself.
