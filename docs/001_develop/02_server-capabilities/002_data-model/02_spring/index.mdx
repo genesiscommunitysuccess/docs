@@ -357,8 +357,8 @@ public class WithRecIdPkComposite(/* ... */) :
 
 | Annotation | Behaviour |
 |---|---|
-| `@GenesisRecordId` | On insert only: reuses a nonzero current value if present, otherwise generates one from the platform's flake/timer ID source. |
-| `@GenesisTimestamp` | On insert, `TIMESTAMP` gets the same value as `RECORD_ID`; on update, a fresh value is generated. On a table with [optimistic concurrency](/develop/server-capabilities/data-access-apis/jpa#optimistic-concurrency) on, the timestamp is also the entity's `@Version`, and which of the two generators produces the shared value on insert depends on the entity's shape. On a table in `NONE` mode, `recordId` must be generated first, so it must be declared before `timestamp` on the entity — true of every base-class shape, but a hazard if you hand-write an entity. |
+| `@GenesisRecordId` | On insert only: generates the record ID from the platform's flake/timer ID source. |
+| `@GenesisTimestamp` | On insert, `TIMESTAMP` gets the same value as `RECORD_ID`; on every update, a new value is generated. The timestamp is also the entity's `@Version` for [optimistic concurrency](/develop/server-capabilities/data-access-apis/jpa#optimistic-concurrency). |
 | `@GenesisUUID` | On insert: reuses a non-empty current value, otherwise generates a random UUID string. |
 | `@GenesisFrameworkSequence(sequence, id)` | On insert, delegates to a pluggable sequence generator, matching the platform's `sequence` field modifier in the [data model](/develop/server-capabilities/data-model/gpal-java/#sequence). |
 | `@DbSequenceValue(sequence, incrementSize)` | Wraps Hibernate's native sequence generator for an ordinary (non-primary-key) auto-incrementing value. |

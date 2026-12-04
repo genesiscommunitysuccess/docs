@@ -499,7 +499,7 @@ public class ExplodingEventHandler {
 
 ### Optimistic concurrency
 
-A handler whose payload is a generated JPA entity can pass it straight to the repository's `save` or `delete`. When the table has optimistic concurrency on, the payload can carry the `TIMESTAMP` the caller last read, and a stale modify or delete is nacked. See [Data access APIs (JPA): Event handlers](/develop/server-capabilities/data-access-apis/jpa#event-handlers) for an example, which settings put `TIMESTAMP` on the event's schema, and how to map the rejection to a clearer nack.
+A handler whose payload is a generated JPA entity can pass it straight to the repository's `save` or `delete`. When the table has optimistic concurrency on, the payload can carry the `TIMESTAMP` the caller last read, and a stale modify or delete is nacked. See [Data access APIs (JPA): Optimistic concurrency](/develop/server-capabilities/data-access-apis/jpa#optimistic-concurrency).
 
 ### Triggering other events
 
