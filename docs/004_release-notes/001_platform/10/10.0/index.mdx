@@ -1021,87 +1021,87 @@ This release contains [breaking changes](#breaking-changes-guidance). Further de
 
 ###### Features
 
-* feat(genesis-jpa-base): JPA optimistic concurrency with TIMESTAMP as the version
+* `genesis-jpa-base` : JPA optimistic concurrency with TIMESTAMP as the version
 
 ###### Fixes
 
-* fix(exec-gradle-plugin): read project-catalog.json only when the distribution is built 
-* fix(genesis-db): batched and single-key SQL view reads pick the same child row
-* fix(genesis-db): bind a view's constant parameters in batched view reads
-* fix(genesis-db): compare integral key values across Byte, Short, Integer and Long in bulk getAll 
-* fix(genesis-db): name every column a bulk modify writes in its modifiedFields 
-* fix(genesis-db): two-field from/to ranges on SQL engines return the rows between
-* fix(genesis-db): warn when a blocking subscription's update listener ends while still subscribed 
-* fix(genesis-net): pop reply callbacks atomically on dispatch 
-* fix(genesis-pal-datapipeline): hold through a timed-out reply in MessageDispatcher
-* fix(genesis-pal-execution): link a stale root whose join key is unchanged
-* fix(genesis-parent): skip the Datadog metrics registry when no api key is configured in the Spring Boot starter
-* fix(genesis-subcore): keep an external-queue listener alive while it is registered on another topic 
-* fix(genesis-subcore): retry Postgres deadlocks (40P01) in SqlConnectionPool 
-* fix(genesis-subcore): stop deadlock retries re-reading one-shot Rx write sources and multiplying across nested owners
-* fix(genesis-subcore): untrack a table in UpdateQueueWatermarks when its listener registration fails
-* fix(genesis-subcore): warn when network-config.yaml sets serialization: MSGPACK
+* `exec-gradle-plugin` : Read project-catalog.json only when the distribution is built 
+* `genesis-db` : Batched and single-key SQL view reads pick the same child row
+* `genesis-db` : Bind a view's constant parameters in batched view reads
+* `genesis-db` : Compare integral key values across Byte, Short, Integer and Long in bulk getAll 
+* `genesis-db` : Name every column a bulk modify writes in its modifiedFields 
+* `genesis-db` : Two-field from/to ranges on SQL engines return the rows between
+* `genesis-db` : Warn when a blocking subscription's update listener ends while still subscribed 
+* `genesis-net` : Pop reply callbacks atomically on dispatch 
+* `genesis-pal-datapipeline` : Hold through a timed-out reply in MessageDispatcher
+* `genesis-pal-execution` : Link a stale root whose join key is unchanged
+* `genesis-parent` : Skip the Datadog metrics registry when no api key is configured in the Spring Boot starter
+* `genesis-subcore` : Keep an external-queue listener alive while it is registered on another topic 
+* `genesis-subcore` : Retry Postgres deadlocks (40P01) in SqlConnectionPool 
+* `genesis-subcore` : Stop deadlock retries re-reading one-shot Rx write sources and multiplying across nested owners
+* `genesis-subcore` : Untrack a table in UpdateQueueWatermarks when its listener registration fails
+* `genesis-subcore` : Warn when network-config.yaml sets serialization: MSGPACK
 
 #### 10.0.4
 
 ###### Features
 
-* feat(genesis-net): close a connection whose client stops reading once its backlog passes a disconnect limit 
-* feat(genesis-pal-datapipeline): let an eventSink serve a pipeline that splits
+* `genesis-net` : Close a connection whose client stops reading once its backlog passes a disconnect limit 
+* `genesis-pal-datapipeline` : Let an eventSink serve a pipeline that splits
 
 ###### Performance improvements
 
-* perf(genesis-pal-dataserver): stop keeping the whole row in enriched client-index entries
+* `genesis-pal-dataserver` : Stop keeping the whole row in enriched client-index entries
 
 ###### Fixes
 
-* fix(genesis-db): clamp numKeyFields to the index in FDB range key tuples
-* fix(genesis-db): compare range rows on numKeyFields and treat touching ranges as overlapping
-* fix(genesis-db): enum-keyed range subscriptions on SQL views 
-* fix(genesis-pal-consolidator): write each level's primed output before the next level cold-starts 
-* fix(genesis-pal-dataserver): never register a logon client whose query failed during subscription 
-* fix(genesis-pal-execution): keep identity links of filtered roots off stale root rows
-* fix(genesis-spring-boot-entity-generation): a Spring event's schema names each field's genesis type, so a date field gets a date picker 
-* fix(genesis-subcore): drop the late notification of a row a range change read already sent 
+* `genesis-db` : Clamp numKeyFields to the index in FDB range key tuples
+* `genesis-db` : Compare range rows on numKeyFields and treat touching ranges as overlapping
+* `genesis-db` : Enum-keyed range subscriptions on SQL views 
+* `genesis-pal-consolidator` : Write each level's primed output before the next level cold-starts 
+* `genesis-pal-dataserver` : Never register a logon client whose query failed during subscription 
+* `genesis-pal-execution` : Keep identity links of filtered roots off stale root rows
+* `genesis-spring-boot-entity-generation` : A Spring event's schema names each field's genesis type, so a date field gets a date picker 
+* `genesis-subcore` : Drop the late notification of a row a range change read already sent 
 
 #### 10.0.3
 
 ###### Features
 
-* feat(genesis-net): report slow consumers with per-channel backlog gauges and a WARN
-* feat(genesis-subcore): log the SyncWriteOperationListener and AsyncWriteOperationListener in use at start-up
+* `genesis-net` : Report slow consumers with per-channel backlog gauges and a WARN
+* `genesis-subcore` : Log the SyncWriteOperationListener and AsyncWriteOperationListener in use at start-up
 
 ###### Performance improvements
 
-* perf(genesis-db): pre-size DbRecord copies and read tableById directly for sequential IDs
-* perf(genesis-dictionary): stop copying the table map on every GenesisDictionary.tables access
-* perf(genesis-pal-dataserver): hold client index rows in primitive sorted storage
-* perf(genesis-pal-execution): join backward-join view updates with the view's own SQL join, opt-in
-* perf(genesis-pal-execution): keep non-leaf non-identity backward-join links on shared bases
-* perf(genesis-pal-execution): process backward-join update bursts in bounded chunks with limited buffering and join parallelism
+* `genesis-db` : Pre-size DbRecord copies and read tableById directly for sequential IDs
+* `genesis-dictionary` : Stop copying the table map on every GenesisDictionary.tables access
+* `genesis-pal-dataserver` : Hold client index rows in primitive sorted storage
+* `genesis-pal-execution` : Join backward-join view updates with the view's own SQL join, opt-in
+* `genesis-pal-execution` : Keep non-leaf non-identity backward-join links on shared bases
+* `genesis-pal-execution` : Process backward-join update bursts in bounded chunks with limited buffering and join parallelism
 
 ###### Fixes
 
-* fix(exec-gradle-plugin): package the OpenTelemetry Java agent under dynamic deployment
-* fix(genesis-clustersupport): kill a timed-out command before its children so its shell cannot report them
-* fix(genesis-clustersupport): reconcile Consul resource map entries of removed processes and repair wrongly deleted ones
-* fix(genesis-db): replace a namespace store's rows in one locked transaction so readers never see it missing or empty
-* fix(genesis-environment): take CURVE keys literally in GenerateZeroMqCurveKeys
-* fix(genesis-net): stop a late slow-consumer check swallowing the next warning
-* fix(genesis-pal-dataserver): count each client's enrichment registrations, so one client's deregister or a key move can't drop or leak another's 
-* fix(genesis-pal-dataserver): keep an enrichment refresh at the cached row's timestamp so it cannot drop the row's own modify
-* fix(genesis-pal-dataserver): keep the newer row when a moving-view client receives a stale modify
-* fix(genesis-pal-dataserver): replace a client atomically when a DATA_LOGON reuses a SOURCE_REF
-* fix(genesis-pal-dataserver): skip an enrichment update whose key can't be built, instead of ending the client's enricher updates
-* fix(genesis-pal-dataserver): start the client index small and confine it to the update loop
-* fix(genesis-pal-execution): apply the range backward-join delay once and keep re-read roots behind root updates
-* fix(genesis-pal-execution): fail a quiet backward-join root's subscriptions once its consumer loop dies
-* fix(genesis-pal-execution): keep a re-keyed root row's new primary key against earlier batches
-* fix(genesis-parent): deprecate cluster setGlobalValue/setNodeSpecificValue, which deliver nothing
-* fix(genesis-process): send one PROCESS_AVAILABLE per channel and SOURCE_REF
-* fix(genesis-session): drop a missed read's mapping and read again when an insert overtakes it in OnDemandUserSessionCache
-* fix(genesis-subcore): delete a payload entity by its key instead of silently skipping it 
-* fix(genesis-subcore): pace table range subscription priming by primingBatchSize and delay again
+* `exec-gradle-plugin` : Package the OpenTelemetry Java agent under dynamic deployment
+* `genesis-clustersupport` : Kill a timed-out command before its children so its shell cannot report them
+* `genesis-clustersupport` : Reconcile Consul resource map entries of removed processes and repair wrongly deleted ones
+* `genesis-db` : Replace a namespace store's rows in one locked transaction so readers never see it missing or empty
+* `genesis-environment` : Take CURVE keys literally in GenerateZeroMqCurveKeys
+* `genesis-net` : Stop a late slow-consumer check swallowing the next warning
+* `genesis-pal-dataserver` : Count each client's enrichment registrations, so one client's deregister or a key move can't drop or leak another's 
+* `genesis-pal-dataserver` : Keep an enrichment refresh at the cached row's timestamp so it cannot drop the row's own modify
+* `genesis-pal-dataserver` : Keep the newer row when a moving-view client receives a stale modify
+* `genesis-pal-dataserver` : Replace a client atomically when a DATA_LOGON reuses a SOURCE_REF
+* `genesis-pal-dataserver` : Skip an enrichment update whose key can't be built, instead of ending the client's enricher updates
+* `genesis-pal-dataserver` : Start the client index small and confine it to the update loop
+* `genesis-pal-execution` : Apply the range backward-join delay once and keep re-read roots behind root updates
+* `genesis-pal-execution` : Fail a quiet backward-join root's subscriptions once its consumer loop dies
+* `genesis-pal-execution` : Keep a re-keyed root row's new primary key against earlier batches
+* `genesis-parent` : Deprecate cluster setGlobalValue/setNodeSpecificValue, which deliver nothing
+* `genesis-process` : Send one PROCESS_AVAILABLE per channel and SOURCE_REF
+* `genesis-session` : Drop a missed read's mapping and read again when an insert overtakes it in OnDemandUserSessionCache
+* `genesis-subcore` : Delete a payload entity by its key instead of silently skipping it 
+* `genesis-subcore` : Pace table range subscription priming by primingBatchSize and delay again
 
 #### 10.0.2
 
