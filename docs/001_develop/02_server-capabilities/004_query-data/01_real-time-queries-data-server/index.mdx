@@ -820,6 +820,10 @@ So the same comparison using the default criteria evaluator for `TRADE_DATE` wou
 
 This approach is less intuitive and won't work with our automatic index selection mechanism. In this case, you should use our [common date expressions](/develop/client-capabilities/server-communications/criteria-matching/#date-operations) to handle date searches.
 
+### Memory and fan-out switches
+
+A set of JVM system properties controls how the Data Server shares work between the clients of a query: criteria evaluation, row payloads, enrichment, derived-field values and the user-specific authorization index. See [Data Server memory and fan-out switches](/develop/server-capabilities/query-data/real-time-queries-data-server/fan-out-switches/).
+
 ### Cache backend: LMDB or SQLite
 
 Each Data Server query keeps its rows in an in-process cache. By default, the cache is LMDB, a memory-mapped key-value store. You can switch to SQLite instead, for the whole Data Server or for individual queries.
@@ -1794,6 +1798,8 @@ The latency metrics track how well a Data Server is handling requests.
 | enriched_lookup_latency       | The latency for enriching data                |
 | lookup_latency                | The latency for a look-up                      |
 | message_publication_latency   | The latency for publishing an update          |
+| dataserver_criteria_groups    | The number of distinct criteria held by the clients of a query. See [criteria grouping](/develop/server-capabilities/query-data/real-time-queries-data-server/fan-out-switches/#criteria-grouping) |
+| dataserver_derived_field_recompute_mismatch | The number of sampled rows where a recomputed derived field differed from the value sent, by query and field. See [derived field recompute](/develop/server-capabilities/query-data/real-time-queries-data-server/fan-out-switches/#derived-field-recompute) |
 
 
 
