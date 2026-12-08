@@ -278,6 +278,59 @@ This release contains [breaking changes](#breaking-changes-guidance). Further de
 
 ### Patch releases
 
+#### 8.15.49
+
+###### Performance improvements
+
+* `genesis-db` : Join a batched view read's key list to the root before the view joins
+* `genesis-pal-execution` : Process backward-join update bursts in bounded chunks with limited buffering and join parallelism
+
+###### Fixes
+
+* `genesis-db` : Batched and single-key SQL view reads pick the same child row
+* `genesis-db` : Bind a view's constant parameters in batched view reads 
+* `genesis-db` : Name every column a bulk modify writes in its modifiedFields
+* `genesis-db` : Write audited entity db records and their audit rows on the transaction they open
+* `genesis-pal-dataserver` : Keep an enrichment refresh at the cached row's timestamp so it cannot drop the row's own modify
+* `genesis-pal-dataserver` : Skip an enrichment update whose key can't be built, instead of ending the client's enricher updates
+* `genesis-pal-dataserver` : Start a client's priming read only once its enricher updates are registered
+
+#### 8.15.48
+
+###### Performance improvements
+
+* `genesis-maven-submodules` : Run the Maven lifecycle once per publish and skip dependency mojo scanning 
+* `genesis-pal-dataserver` : Stop keeping the whole row in enriched client-index entries
+
+###### Fixes
+
+* `genesis-db` : Compare integral key values across Byte, Short, Integer and Long in bulk getAll
+* `genesis-db` : Compare range rows on numKeyFields and treat touching ranges as overlapping 
+* `genesis-db` : Enum-keyed range subscriptions on SQL views
+* `genesis-db` : Two-field from/to ranges on SQL engines return the rows between
+* `genesis-pal-consolidator` : Write each level's primed output before the next level cold-starts
+* `genesis-pal-execution` : Fail a quiet backward-join root's subscriptions once its consumer loop dies 
+* `genesis-pal-execution` : Fail backward-join consumers and DataServer queries when the root subscription fails, recover on restart
+* `genesis-pal-execution` : Keep identity links of filtered roots off stale root rows 
+* `genesis-pal-execution` : Link a stale root whose join key is unchanged
+* `genesis-subcore` : Drop the late notification of a row a range change read already sent
+* `genesis-subcore` : Retry Postgres deadlocks (40P01) in SqlConnectionPool
+
+#### 8.15.47
+
+###### Performance improvements
+
+* `genesis-pal-dataserver` : Hold client index rows in primitive sorted storage
+
+###### Fixes
+
+* `genesis-clustersupport` : Reconcile Consul resource map entries of removed processes and repair wrongly deleted ones
+* `genesis-db` : Replace a namespace store's rows in one locked transaction so readers never see it missing or empty
+* `genesis-pal-dataserver` : Keep the newer row when a moving-view client receives a stale modify
+* `genesis-pal-dataserver` : Start the client index small and confine it to the update loop
+* `genesis-pal-execution` : Apply the range backward-join delay once and keep re-read roots behind root updates 
+* `genesis-subcore` : Pace table range subscription priming by primingBatchSize and delay again 
+
 #### 8.15.46
 
 ###### Features

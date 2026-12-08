@@ -1991,6 +1991,8 @@ When generating a new entity instance from an existing record for use in a modif
 
 When enabled, the checks will be performed for each modify and delete operation on the configured tables. This could be when using the programmatic Genesis database API or on execution of an Event Handler.
 
+The same settings apply to Spring Data JPA repositories, which also use `TIMESTAMP` as the version, so a check is applied whichever API last changed the row. JPA reports failures with Spring exceptions rather than `GenesisDatabaseWriteException`, and under `LAX` it handles a save without a `TIMESTAMP` differently. See [Data access APIs (JPA): Optimistic concurrency](/develop/server-capabilities/data-access-apis/jpa#optimistic-concurrency).
+
 Optimistic Concurrency can be configured with one of the following values: `STRICT`, `LAX` and `NONE`. These modes are detailed below. Defaults to `NONE`.
 
 #### Modes

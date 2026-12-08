@@ -40,7 +40,7 @@ Use this starter where ORM-style entity/repository code — Spring Data query de
 | Write propagation to `UpdateQueue` | Built into every write call | Via a Hibernate integrator, registered on the same insert/update/delete events |
 | Listening to `UpdateQueue` changes | `UpdateQueue` table subscriptions | `@UpdateQueueListener` methods on Spring beans — see [Listening to UpdateQueue changes](#listening-to-updatequeue-changes) |
 | Auditing | Explicit `entity.toAuditEntity(...)` call made by the caller | Automatic, in the same transaction as the write, for entities implementing `JpaAuditableEntity` |
-| Concurrency control | System-definition `DbOptimisticConcurrencyMode` check, enforced by the API on modify/delete | None — see [Optimistic concurrency](#optimistic-concurrency) below |
+| Concurrency control | System-definition `DbOptimisticConcurrencyMode` check, enforced by the API on modify/delete | The same `DbOptimisticConcurrencyMode` settings, enforced by Hibernate with `TIMESTAMP` as the entity's `@Version` — see [Optimistic concurrency](#optimistic-concurrency) below |
 
 ## Getting set up
 
@@ -102,7 +102,7 @@ alongside a generated repository extending one of the `GenesisJpaRepository` bas
 interface PositionRepository : GenesisJpaRepository.Nullable<Position, String>
 ```
 
-Using it needs nothing beyond `@Autowired` (or constructor injection); `GenesisDataConfig`'s beans and Spring Data JPA's own repository factory do the rest. Calling `save` on a new entity inserts; calling it on a loaded entity updates:
+Using it needs nothing beyond `@Autowired` (or constructor injection); `GenesisDataConfig`'s beans and Spring Data JPA's own repository factory do the rest. Calling `save` on a new entity inserts; calling it on a loaded entity updates. When [optimistic concurrency](#optimistic-concurrency) is on for the table, the update is rejected if the row has changed since the entity was loaded:
 
 <Tabs defaultValue="kotlin" values={[{ label: 'Kotlin', value: 'kotlin', }, { label: 'Java', value: 'java', }]}>
 <TabItem value="kotlin">
@@ -458,7 +458,15 @@ To check transaction state programmatically — for example, to assert a method 
 
 ## Optimistic concurrency
 
-The Spring JPA layer does no optimistic concurrency checking. It doesn't generate `@Version` annotations, it doesn't read the `DbOptimisticConcurrencyMode` setting, and nothing links the two. Those settings apply to the [classic Genesis data access APIs](/develop/server-capabilities/data-access-apis/gpal-java#optimistic-concurrency) and haven't been ported to Spring yet.
+:::info Platform version
+Optimistic concurrency for JPA repositories requires platform version **10.0.5** or later. In earlier versions, JPA repositories do no optimistic concurrency checking.
+:::
+
+JPA repositories follow the same [`DbOptimisticConcurrencyMode` and `DbOptimisticConcurrencyTable_` settings](/develop/server-capabilities/data-access-apis/gpal-java#configuration) as the classic data access APIs. The entity's `timestamp` is its Hibernate `@Version`, so a save or delete that carries a `TIMESTAMP` only succeeds if the row's `TIMESTAMP` is still that one, whichever API last changed the row. Under `LAX`, one without a `TIMESTAMP` is applied unchecked; under `STRICT` it is rejected (below). A stale write throws Spring's `OptimisticLockingFailureException` and the transaction rolls back. On a table in `NONE` mode, nothing is checked and the last write wins.
+
+To modify a row under `LAX` or `STRICT`, load it and save it, or save an entity carrying its key and the `TIMESTAMP` last read. An entity carrying only the key of an existing row is rejected, because `save` can't tell it from an insert. The exception is a table whose primary key is `RECORD_ID`: there the key is the record ID, so `save` treats the entity as an update, applied unchecked under `LAX`. Under `STRICT`, a save or delete of an existing row without its `TIMESTAMP` is also rejected. Both throw `InvalidDataAccessApiUsageException`. `deleteByPk` is never checked.
+
+A [Spring event handler](/develop/server-capabilities/core-business-logic-event-handler/spring) whose payload is a generated entity can pass it straight to `save` or `delete`, with the front end sending the `TIMESTAMP` it last read. `TIMESTAMP` is only on the event's schema when the process's own `DbOptimisticConcurrencyMode` is `LAX` or `STRICT`.
 
 ## See also
 
