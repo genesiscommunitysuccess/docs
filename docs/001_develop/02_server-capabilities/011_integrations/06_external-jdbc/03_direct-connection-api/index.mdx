@@ -254,6 +254,48 @@ try (usersStatement) {
 </TabItem>
 </Tabs>
 
+### Transaction (several statements as one unit)
+
+Outside a database write transaction, each `update()` or `execute()` call commits as soon as it runs. To make several statements succeed or fail together, run them inside `transaction { }` and use the connection that the block receives:
+
+<Tabs defaultValue="kotlin" values={[{ label: 'Kotlin', value: 'kotlin' }, { label: 'Java', value: 'java' }]}>
+<TabItem value="kotlin">
+
+```kotlin
+connection.transaction { tx ->
+    tx.update(
+        namedQuery = "UPDATE account SET balance = balance - :amount WHERE id = :from",
+        params = mapOf("amount" to amount, "from" to fromId),
+    )
+    tx.update(
+        namedQuery = "UPDATE account SET balance = balance + :amount WHERE id = :to",
+        params = mapOf("amount" to amount, "to" to toId),
+    )
+}
+```
+
+</TabItem>
+<TabItem value="java">
+
+```java
+connection.transaction(tx -> {
+    tx.update(
+        "UPDATE account SET balance = balance - :amount WHERE id = :from",
+        Map.of("amount", amount, "from", fromId)
+    );
+    tx.update(
+        "UPDATE account SET balance = balance + :amount WHERE id = :to",
+        Map.of("amount", amount, "to", toId)
+    );
+    return null;
+});
+```
+
+</TabItem>
+</Tabs>
+
+If the block throws, both updates are rolled back. See [Transactions](#transactions) for the rules.
+
 ---
 
 ## Concepts
@@ -393,6 +435,81 @@ Builders are convenient when you have many parameters or optional settings; beha
 
 - **execute** / **update** / **executeBuilder** / **updateBuilder**: One-shot; parameters are bound and the statement is run once.
 - **createPreparedStatement** / **buildStatement** / **preparedStatement(...).build()**: Create a reusable `SqlDatabasePreparedStatement` that you can call `setParameters(...)` and `executeUpdate()` / `executeQuery()` on multiple times. Use when you need repeated execution with different parameters or when you need **generated keys** (e.g. auto-increment IDs) via `returnGeneratedKeys()` / `generatedFields(...)`.
+
+### Transactions
+
+Outside a database write transaction, each `update()` or `execute()` call commits as soon as it runs. A loop of `update()` calls is therefore not atomic: if a later statement fails, the earlier ones stay committed.
+
+`transaction(block)` makes the statements in `block` succeed or fail together:
+
+- **Commit**: when `block` returns, its statements are committed and `transaction` returns the block's result.
+- **Rollback**: when `block` throws, its statements are rolled back and an exception of the same type and message is thrown to the caller.
+- **Use the block's connection**: run every statement on the connection passed to `block` (`tx` in the [example](#transaction-several-statements-as-one-unit)). A statement on the outer connection inside the block is not part of the transaction: it commits as soon as it runs and stays committed if the block throws.
+- **Consume queries inside the block**: a query runs only when you consume its `ExecutableQuery`, and consuming it after the block has returned fails. Consume it inside the block, for example with `toList()`.
+- **No nesting**: calling `transaction` on the connection passed to `block` throws `UnsupportedOperationException`.
+- **Blocking and suspending**: on `SqlDatabaseConnection`, `transaction` blocks the calling thread until the transaction ends. On `SqlAsyncDatabaseConnection` it is a `suspend` function and the block is suspending, so use that one from coroutines.
+- **Java**: the block is a Kotlin function, so it must return a value (`return null;` when there is no result). Query methods such as `toList()` and `firstOrNull()` declare `SQLException`; catch it inside the block and rethrow it as an unchecked exception. An unchecked exception thrown from the block rolls the transaction back.
+
+Transactions work on the `genesis` connection, on the connections you name with `sql.<connection name>.jdbcUrl` and on connections created with `SqlConnectionBuilder`. Inside a `readTransaction` or `writeTransaction`, the `transaction { }` method on the `genesis` connection throws (on `SqlAsyncDatabaseConnection`, from 10.1). Its other methods still work there, and their statements join that transaction: see [Inside a database transaction](#inside-a-database-transaction).
+
+### Inside a database transaction
+
+:::note
+The injected `SqlAsyncDatabaseConnection` behaves as this section describes from 10.1. The injected `SqlDatabaseConnection` already does in 10.0. In 10.0, the injected `SqlAsyncDatabaseConnection` is `sqlAsyncConnection()` from the injected database, and behaves as that row of the [table below](#other-ways-to-get-a-connection) shows: its statements commit as soon as they run, and stay committed if the transaction rolls back.
+:::
+
+On the SQL database layer, the injected `genesis` connection looks up the current database transaction each time you call one of its methods. This is the `SqlDatabaseConnection` or `SqlAsyncDatabaseConnection` that you inject without `@Named`, or with `@Named("genesis")`. When you call it from inside a `readTransaction` or `writeTransaction` block on `SyncEntityDb` or `AsyncEntityDb`, its statements run on that transaction's connection:
+
+- **They commit and roll back with a write transaction.** If the `writeTransaction` block throws, statements that you ran on the connection inside it are rolled back with the rest of the transaction's writes.
+- **They see the transaction's own writes.** A query on the connection inside a `writeTransaction` sees rows that the transaction has written and not yet committed.
+- **Either connection works in either transaction.** `SqlDatabaseConnection` joins an `AsyncEntityDb` transaction, and `SqlAsyncDatabaseConnection` joins a `SyncEntityDb` transaction.
+- **It does not matter where you obtained the connection.** You can inject it once and keep it in a field. Each call uses the transaction that is current when you make the call; outside a transaction, the call runs on a connection from the pool and commits as soon as it runs.
+
+```kotlin
+class TradeReplacer @Inject constructor(
+    private val db: AsyncEntityDb,
+    private val connection: SqlAsyncDatabaseConnection,
+) {
+    suspend fun replace(trade: Trade) {
+        db.writeTransaction {
+            connection.update(
+                namedQuery = "DELETE FROM TRADE WHERE TRADE_ID = :id",
+                params = mapOf("id" to trade.tradeId),
+            )
+            insert(trade) // if the insert fails, the delete above is rolled back too
+        }
+    }
+}
+```
+
+Follow these rules when you use the connection inside a transaction:
+
+- **Call `update()`, `query()` and the other methods directly, not inside `transaction { }`.** Inside a `readTransaction` or `writeTransaction`, the `transaction { }` method on the injected connection throws `UnsupportedOperationException`. You do not need it there: the surrounding write transaction already makes the statements succeed or fail together.
+- **Call it from the transaction's own thread or coroutine.** The connection finds the transaction from the code that calls it. A blocking call from a thread that you start inside a `SyncEntityDb` transaction does not join that transaction. Nor does a suspending call from a coroutine in a new, independent `CoroutineScope` inside an `AsyncEntityDb` transaction. Those statements commit as soon as they run, and stay committed if the transaction rolls back. A call inside `withContext` in an `AsyncEntityDb` transaction block does join the transaction.
+- **Use what you take from it inside the transaction.** Each method resolves the transaction when you call it, so what it returns keeps that transaction's connection. A query (`ExecutableQuery`), a statement builder (`queryBuilder`, `updateBuilder`, `executeBuilder`, `preparedStatement`), a prepared statement from `createPreparedStatement` or `buildStatement`, or a connection from `asSyncConnection()` or `asAsyncConnection()` that you take inside a transaction fails if you use it after the transaction has ended. Take a new one outside the transaction instead.
+- **Write operation listeners run inside a transaction.** A [write operation listener](/develop/server-capabilities/data-access-apis/write-operation-listeners/) runs inside the transaction of the write that triggered it, so the injected connection runs on that transaction there too. For example, in a `SyncWriteOperationListener` called for a `SyncEntityDb` insert, a query on the injected connection sees the inserted row, and calling `transaction { }` on the injected connection throws `UnsupportedOperationException` and rolls the insert back.
+
+The connections that you name with `sql.<connection name>.jdbcUrl` have a connection pool of their own. They never take part in a `SyncEntityDb` or `AsyncEntityDb` transaction; use their own [`transaction`](#transactions) instead.
+
+#### Other ways to get a connection
+
+`SyncEntityDb` and `AsyncEntityDb` also give you a connection through `sqlConnection()` and `sqlAsyncConnection()`, on the database itself and on the receiver of a `writeTransaction` block. These do not all behave like the injected connection. This table shows what happens to statements that you run inside a `writeTransaction`:
+
+| Connection | Statements inside an `AsyncEntityDb` write transaction | Statements inside a `SyncEntityDb` write transaction | `transaction { }` inside an `AsyncEntityDb` write transaction | `transaction { }` inside a `SyncEntityDb` write transaction |
+|---|---|---|---|---|
+| Injected `SqlDatabaseConnection` or `SqlAsyncDatabaseConnection` | Join it | Join it | Throws `UnsupportedOperationException` | Throws `UnsupportedOperationException` |
+| `sqlConnection()` on the `writeTransaction` receiver | Join it | Join it | Throws `UnsupportedOperationException` | Throws `UnsupportedOperationException` |
+| `sqlAsyncConnection()` on the `writeTransaction` receiver | Join it | **Do not join it** | Throws `UnsupportedOperationException` | **Runs a separate transaction** |
+| `sqlConnection()` on the injected `SyncEntityDb` or `AsyncEntityDb`, called inside the block | Join it | Join it | Throws `UnsupportedOperationException` | Throws `UnsupportedOperationException` |
+| `sqlAsyncConnection()` on the injected `SyncEntityDb` or `AsyncEntityDb` | **Do not join it** | **Do not join it** | **Joins it** (see below) | **Runs a separate transaction** |
+
+Where a statement does not join the transaction, it commits as soon as it runs and stays committed if the transaction rolls back. A separate transaction commits when its block returns, whatever happens to the surrounding transaction afterwards.
+
+Unlike the injected connection, `sqlConnection()` on the injected `SyncEntityDb` or `AsyncEntityDb` resolves the transaction once, when you call it. A connection that you take from it outside a transaction does not join a transaction that you open later.
+
+`transaction { }` on `sqlAsyncConnection()` from the injected `SyncEntityDb` or `AsyncEntityDb` joins an `AsyncEntityDb` write transaction instead of running its own. Its statements roll back if the surrounding transaction rolls back. But if its block throws and you catch the exception inside the surrounding transaction, the statements that ran in the block are not rolled back: they commit with the surrounding transaction.
+
+To run raw SQL as part of a database transaction, use the injected connection or `sqlConnection()`.
 
 ### Converting connection types
 
