@@ -93,7 +93,7 @@ Each process has one connection pool for the Genesis database, and every API sha
 
 On the SQL database layer, a write made through an injected database API from inside a transaction joins that transaction. If the transaction rolls back, the write rolls back with it.
 
-This includes SQL statements on the injected `genesis` connection, `SqlDatabaseConnection` or `SqlAsyncDatabaseConnection`. See [Inside a database transaction](/develop/server-capabilities/integrations/external-jdbc/direct-connection-api/#inside-a-database-transaction) for the rules.
+This includes SQL statements on the injected `genesis` connection: `SqlDatabaseConnection`, and from 10.1 `SqlAsyncDatabaseConnection`. See [Inside a database transaction](/develop/server-capabilities/integrations/external-jdbc/direct-connection-api/#inside-a-database-transaction) for the rules.
 
 ## Sizing the connection pool
 
