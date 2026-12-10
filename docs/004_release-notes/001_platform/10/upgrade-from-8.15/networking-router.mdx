@@ -254,6 +254,10 @@ The upgrade doesn't need any of this. Read it before you put a process on `chann
 
 **Web-handler scripts in proxy mode.** With `httpProxyEnabled = true`, the router stops loading `*-web-handler.kts` files from `GENESIS_HOME`. List each script in the `script` entry of a process on the WebSocket channel instead; a script that no process loads disappears without an error. Moving a process to the WebSocket channel also makes it load every `*-web-handler.kts` listed in its `script` entry, so check those entries for scripts you didn't mean it to serve.
 
+**Platform web handlers in proxy mode.** file-server's web handler (Document Management upload, download and listing) is served by FILE_MANAGER, and auth's (terms and conditions) by GENESIS_AUTH_MANAGER. With the proxy on, put the application on the WebSocket channel with `messaging.channel: WEBSOCKET` in `network-config.yaml`, or those endpoints return 404. Use the application-wide file: in dev compact mode these processes run inside a combined process that doesn't read `network-config-FILE_MANAGER.yaml`.
+
+**Uploads through the proxy.** The router writes a multipart upload for an endpoint on another process to a temporary file before forwarding it, up to the proxy's [`maxUploadSize`](/develop/server-capabilities/runtime-configuration/genesis-router/#http-proxy) (1 GiB by default). Other request bodies are held in memory up to `maxContentLength`, as before.
+
 **Checks on proxied requests.** For requests that the router proxies:
 
 - For request servers and event handlers, its `allowList` and `blockList` still apply: a blocked resource is never proxied. Custom endpoints are not checked against these lists; use `internal` to keep one away from external callers.

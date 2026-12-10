@@ -474,6 +474,16 @@ class OrdersApplication
 
 The script is looked up in `$GENESIS_HOME/site-specific/scripts/`, in the product's `scripts/`
 directory, and on the classpath (as `scripts/<name>` or `<name>`). Web handler scripts load only on the WebSocket channel. External transport mode always uses it; in native mode, the process's network configuration must select the WebSocket channel, or the script is ignored without an error.
+
+The same applies to the platform's own web handlers: FILE_MANAGER serves Document Management
+(file-server) and GENESIS_AUTH_MANAGER serves the terms and conditions (auth), and only on the
+WebSocket channel. Set the channel for the whole application in `network-config.yaml` in the
+application's `cfg` folder, or those endpoints return 404 through the router:
+
+```yaml
+messaging:
+  channel: WEBSOCKET
+```
 :::
 
 #### External transport mode

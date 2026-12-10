@@ -182,7 +182,7 @@ The default resources that are always exposed are:
 
 ### HTTP proxy
 
-The router can act as a streaming HTTP proxy for processes that serve [native HTTP on the process port](/develop/server-capabilities/runtime-configuration/process-http-endpoints/). Request and response bodies are streamed rather than buffered, so large downloads and multipart uploads pass straight through. Turn it on with `httpProxyEnabled`, and tune the connection pool in an optional `httpProxy` block:
+The router can act as an HTTP proxy for processes that serve [native HTTP on the process port](/develop/server-capabilities/runtime-configuration/process-http-endpoints/). Responses are relayed as they arrive, so large downloads are not held in the router's memory. Requests are read in full before they are forwarded; see [Request bodies](#request-bodies) below. Turn the proxy on with `httpProxyEnabled`, and tune it in an optional `httpProxy` block:
 
 ```kotlin
 router {
@@ -192,6 +192,7 @@ router {
         maxConnections = 10
         maxPendingAcquires = 100
         acquireTimeout = 30.seconds
+        maxUploadSize = 1024L * 1024 * 1024
     }
 }
 ```
@@ -201,6 +202,7 @@ router {
 | `maxConnections` | `10` | Pooled connections to each backend process |
 | `maxPendingAcquires` | `100` | Requests that can wait for a pooled connection; beyond this, the router returns 502 |
 | `acquireTimeout` | `30.seconds` | How long a request waits for a pooled connection before the router returns 502. This is a `kotlin.time.Duration` |
+| `maxUploadSize` | `1073741824` (1 GiB) | The largest multipart upload, in bytes, the router accepts for an endpoint on another process; a larger one gets 400. This bounds the disk the router uses for each upload; the endpoint still applies its own `maxFileSize` |
 
 What the router does with each request:
 
@@ -215,6 +217,19 @@ The request URI and headers are forwarded unchanged, apart from `Host`. When coo
 To check whether the router forwarded a request or handled it itself, set the logger `global.genesis.router.proxy.HttpProxyDispatcher` to DEBUG on the router. Each forwarded request then logs a line beginning `Proxying PAL request` (a request server or event handler) or `Proxying custom endpoint`, naming the host and port it went to. The response won't tell you: the router relays the process's response headers and adds no header that marks a response as forwarded.
 
 In proxy mode, the router stops loading `*-web-handler.kts` files from the application's script folders. [Load each web-handler script on a process](/develop/server-capabilities/runtime-configuration/process-http-endpoints/#custom-endpoints-on-a-process) that uses the WebSocket channel instead. A script that no process loads is dropped without any error, and its endpoints disappear.
+
+This includes the platform's own web handlers. FILE_MANAGER loads file-server's, which serves Document Management upload, download and listing, and GENESIS_AUTH_MANAGER loads auth's, which serves the terms and conditions. Both serve them only on the WebSocket channel, so with the proxy on, set the channel for the whole application in `network-config.yaml`:
+
+```yaml
+messaging:
+  channel: WEBSOCKET
+```
+
+Use the application-wide file rather than `network-config-FILE_MANAGER.yaml`: in dev compact mode these processes run inside a combined process with another name, which doesn't read a file named after them.
+
+#### Request bodies
+
+The router reads a request in full before forwarding it. A request body is held in memory, up to the aggregator's [`maxContentLength`](#httpobjectaggregatordefinition); a larger one gets 413. A multipart upload to an endpoint on another process is written instead to a temporary file under `runtime/router/proxyuploadtemp`, up to `maxUploadSize`, and the file is deleted once the request completes. If the process answers before the router has sent the whole upload, for example with 401 or 413, the router relays that answer and closes the connection to the process.
 
 [`allowList` and `blockList`](#blocked-and-allowed-resources) still apply to a proxied request server or event handler: a resource that either list refuses is not proxied. Custom endpoints are not checked against the lists; they are checked only for `internal`. If a resource must not be reachable over HTTP through the router, mark it `internal` or leave its process on TCP.
 
