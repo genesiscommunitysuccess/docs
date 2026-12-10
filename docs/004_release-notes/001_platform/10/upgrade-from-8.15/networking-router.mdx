@@ -256,7 +256,7 @@ The upgrade doesn't need any of this. Read it before you put a process on `chann
 
 **Platform web handlers in proxy mode.** file-server's web handler (Document Management upload, download and listing) is served by FILE_MANAGER, and auth's (terms and conditions) by GENESIS_AUTH_MANAGER. With the proxy on, put the application on the WebSocket channel with `messaging.channel: WEBSOCKET` in `network-config.yaml`, or those endpoints return 404. Use the application-wide file: in dev compact mode these processes run inside a combined process that doesn't read `network-config-FILE_MANAGER.yaml`.
 
-**Uploads through the proxy.** The router writes a multipart upload for an endpoint on another process to a temporary file before forwarding it, up to the proxy's [`maxUploadSize`](/develop/server-capabilities/runtime-configuration/genesis-router/#http-proxy) (1 GiB by default). Other request bodies are held in memory up to `maxContentLength`, as before.
+**Uploads through the proxy.** The router writes a multipart upload for an endpoint on another process to a temporary file before forwarding it, up to the proxy's [`maxUploadSize`](/develop/server-capabilities/runtime-configuration/genesis-router/#http-proxy) (1 GiB by default). Other request bodies are held in memory up to `maxContentLength`, as before. The router first checks that an upload carries a live session and answers 401 without one, even for an endpoint with `requiresAuth = false`, so an anonymous upload endpoint on another process can't be reached through the proxy. An upload to an endpoint in the router itself that needs a session is now refused with 401 before the router writes any of its body to disk.
 
 **Checks on proxied requests.** For requests that the router proxies:
 
