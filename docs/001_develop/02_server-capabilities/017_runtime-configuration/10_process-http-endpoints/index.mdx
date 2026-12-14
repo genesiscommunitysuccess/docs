@@ -11,7 +11,7 @@ tags:
   - genesis router
 ---
 
-By default, Genesis processes exchange messages with each other over raw TCP, and only GENESIS_ROUTER answers HTTP requests. If you switch a process to the WebSocket messaging channel, it keeps serving Genesis messaging and also answers plain HTTP on the same port, the process's port from its [service definition](/develop/server-capabilities/runtime-configuration/service-definition/) (`*-service-definitions.xml`). Under Genesis Start with a [port offset](/develop/development-environment/genesis-start/configuration/#port-offset), the port is shifted; the Application view shows the port each process was given. Each of its request servers, event handlers and custom endpoints gets an HTTP route. You can call those routes directly from inside your cluster, or let the Genesis Router forward HTTP requests to them as a proxy.
+By default, Genesis processes exchange messages with each other over raw TCP, and only GENESIS_ROUTER answers HTTP requests. If you switch a process to the WebSocket messaging channel, it keeps serving Genesis messaging and also answers plain HTTP on the same port, the process's port from its [service definition](/develop/server-capabilities/runtime-configuration/service-definition/) (`*-service-definitions.xml`). Under Genesis Start with a [port offset](/develop/development-environment/genesis-start/configuration/#port-offset), the port is shifted; the Application view shows the port each process was given. Each of its request servers, event handlers, data server queries and custom endpoints gets an HTTP route. You can call those routes directly from inside your cluster, or let the Genesis Router forward HTTP requests to them as a proxy.
 
 A process stays on TCP, and loads none of the HTTP layer, until you configure the channel.
 
@@ -37,10 +37,10 @@ For the other `messaging` settings, including the `webSocket` and `http` blocks,
 | [Request server](/develop/server-capabilities/query-data/snapshot-queries-request-server/#requestreply) `HELLO_WORLD` | `GET /req-hello-world` | `GET /req-hello-world?REQUEST.NAME=World` |
 | [Request server](/develop/server-capabilities/query-data/snapshot-queries-request-server/#requestreply) `requestReply(WIDGET)` | `GET /req-widget` | `GET /req-widget` |
 | [Event handler](/develop/server-capabilities/core-business-logic-event-handler/gpal-java/) `EVENT_CUSTOM_MODIFY` | `POST /event-custom-modify` | body `{"DETAILS": {"NAME": "http-test"}}` |
-| Data server | none | Data servers are served by the Genesis Router only |
+| [Data server](/develop/server-capabilities/query-data/real-time-queries-data-server/#http-polling) query `ALL_TRADES` | `POST`, `GET`, `PUT` and `DELETE` on `/all-trades`, plus `POST /more-rows`, `POST /more-columns` and `POST /data-logoff` | `POST /all-trades` subscribes; see [HTTP polling](/develop/server-capabilities/query-data/real-time-queries-data-server/#http-polling) |
 | Custom endpoint | the method and path it declares | see [Custom endpoints on a process](#custom-endpoints-on-a-process) |
 
-The route for a request server or event handler is its resource name converted from `UPPER_UNDERSCORE` to `lower-hyphen`, and request servers get a `req-` prefix. The prefix is added to the name the request server was given, so `REQ_` is never doubled: `requestReply(WIDGET)` is served at `/req-widget`, not `/req-req-widget`. An event handler's resource name is `EVENT_` plus the name it was declared with, so `eventHandler(name = "CUSTOM_MODIFY")` is served at `/event-custom-modify`. This is the same URL scheme the Genesis Router uses, so a URL that works through the router also works on the process port. Paths are matched exactly: `/EVENT_CUSTOM_MODIFY` returns 404.
+The route for a request server, event handler or data server query is its resource name converted from `UPPER_UNDERSCORE` to `lower-hyphen`, and request servers get a `req-` prefix. The prefix is added to the name the request server was given, so `REQ_` is never doubled: `requestReply(WIDGET)` is served at `/req-widget`, not `/req-req-widget`. An event handler's resource name is `EVENT_` plus the name it was declared with, so `eventHandler(name = "CUSTOM_MODIFY")` is served at `/event-custom-modify`. This is the same URL scheme the Genesis Router uses, so a URL that works through the router also works on the process port. Paths are matched exactly: `/EVENT_CUSTOM_MODIFY` returns 404.
 
 Request and response bodies use the same JSON format as the router. The reply is the JSON form of the reply message; for example, an event handler replies with `"MESSAGE_TYPE": "EVENT_ACK"`.
 
@@ -148,6 +148,6 @@ The endpoint bodies in the snippet above are elided (`// ...`), so it is not com
 
 ## Through the Genesis Router
 
-To route HTTP from the front end to these processes, enable the router's HTTP proxy. With the proxy on, the router forwards requests for resources owned by a process on the WebSocket channel, and streams the request and response through without buffering them. Requests for data servers, for resources on TCP processes, and for the authentication events such as `EVENT_LOGIN_AUTH`, are handled by the router as before.
+To route HTTP from the front end to these processes, enable the router's HTTP proxy. With the proxy on, the router forwards requests for resources owned by a process on the WebSocket channel, and streams the request and response through without buffering them. Requests for resources on TCP processes, and for the authentication events such as `EVENT_LOGIN_AUTH`, are handled by the router as before. Data server queries on a process on the WebSocket channel are forwarded like other resources, so the data server holds the [HTTP polling](/develop/server-capabilities/query-data/real-time-queries-data-server/#http-polling) subscription.
 
 See [HTTP proxy](/develop/server-capabilities/runtime-configuration/genesis-router/#http-proxy) on the Genesis Router page.
