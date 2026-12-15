@@ -95,4 +95,10 @@ id: '10.0-auth'
 
 ### Patch releases
 
-There are currently no patch releases for this version
+#### 10.0.1
+
+###### Fixes
+
+* `auth-manager` : Check the password before reporting an expired password at login
+* `auth-manager` : Refuse expired refresh tokens at login and terms acceptance
+* `auth-manager` : Return MFA_EXPIRED for expired notify codes and send no code on refresh token logins
