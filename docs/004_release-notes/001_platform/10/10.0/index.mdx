@@ -1017,6 +1017,27 @@ This release contains [breaking changes](#breaking-changes-guidance). Further de
 
 ### Patch releases
 
+#### 10.0.6
+
+###### Performance improvements
+
+* `genesis-db` : Join a batched view read's key list to the root before the view joins
+
+###### Fixes
+
+* `genesis-db` : Keep the db-generated sequence prefix when a SQL insert is retried
+* `genesis-db` : Keep the default schema and drop only what an empty Postgres namespace resolves to
+* `genesis-db` : Re-read moved range for string/enum keys
+* `genesis-db` : Retry streaming SQL reads only before the first row is emitted
+* `genesis-db` : Return one delete result per removed record from entity deleteAll by indexes
+* `genesis-db` : Write audited entity db records and their audit rows on the transaction they open
+* `genesis-messages` : Turn Genesis tracing on whenever the OpenTelemetry agent is attached
+* `genesis-pal-dataserver` : Keep the process state UP when a query is cancelled or disposed mid-batch
+* `genesis-pal-dataserver` : Start a client's priming read only once its enricher updates are registered
+* `genesis-process` : Answer a failed require in a process web handler with 422
+* `genesis-subcore` : Remove dead SQL Server read deadlock retry from SQLEngine
+* `genesis-testsupport` : Inject the delayed-queue db handles in GenesisDatabaseTestContext
+
 #### 10.0.5
 
 ###### Features
