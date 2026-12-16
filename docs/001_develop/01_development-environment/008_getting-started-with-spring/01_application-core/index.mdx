@@ -450,9 +450,13 @@ prefix it was published under:
 Exposing Spring HTTP app at prefix '/orders-app/**' through GENESIS_ROUTER (embedded port 9000)
 ```
 
-The router authenticates none of this traffic. When cookie authentication is on, it copies the
-session cookie into the `SESSION_AUTH_TOKEN` header before forwarding; a `SESSION_AUTH_TOKEN` header
-the caller sent is forwarded as-is. The app authenticates the request itself — see
+The router authenticates none of this traffic, with one exception: unless the router has
+`authDisabled = true`, it refuses a multipart upload without a live session with 401 before writing
+any of it to disk (see
+[Request bodies](/develop/server-capabilities/runtime-configuration/genesis-router/#request-bodies)
+on the router page). When cookie authentication is on, it copies the session cookie into the
+`SESSION_AUTH_TOKEN` header before forwarding; a `SESSION_AUTH_TOKEN` header the caller sent is
+forwarded as-is. The app authenticates the request itself — see
 [Session-token authentication](#session-token-authentication) above.
 
 :::warning
@@ -474,6 +478,16 @@ class OrdersApplication
 
 The script is looked up in `$GENESIS_HOME/site-specific/scripts/`, in the product's `scripts/`
 directory, and on the classpath (as `scripts/<name>` or `<name>`). Web handler scripts load only on the WebSocket channel. External transport mode always uses it; in native mode, the process's network configuration must select the WebSocket channel, or the script is ignored without an error.
+
+The same applies to the platform's own web handlers: FILE_MANAGER serves Document Management
+(file-server) and GENESIS_AUTH_MANAGER serves the terms and conditions (auth), and only on the
+WebSocket channel. Set the channel for the whole application in `network-config.yaml` in the
+application's `cfg` folder, or those endpoints return 404 through the router:
+
+```yaml
+messaging:
+  channel: WEBSOCKET
+```
 :::
 
 #### External transport mode
