@@ -450,9 +450,13 @@ prefix it was published under:
 Exposing Spring HTTP app at prefix '/orders-app/**' through GENESIS_ROUTER (embedded port 9000)
 ```
 
-The router authenticates none of this traffic. When cookie authentication is on, it copies the
-session cookie into the `SESSION_AUTH_TOKEN` header before forwarding; a `SESSION_AUTH_TOKEN` header
-the caller sent is forwarded as-is. The app authenticates the request itself — see
+The router authenticates none of this traffic, with one exception: unless the router has
+`authDisabled = true`, it refuses a multipart upload without a live session with 401 before writing
+any of it to disk (see
+[Request bodies](/develop/server-capabilities/runtime-configuration/genesis-router/#request-bodies)
+on the router page). When cookie authentication is on, it copies the session cookie into the
+`SESSION_AUTH_TOKEN` header before forwarding; a `SESSION_AUTH_TOKEN` header the caller sent is
+forwarded as-is. The app authenticates the request itself — see
 [Session-token authentication](#session-token-authentication) above.
 
 :::warning
