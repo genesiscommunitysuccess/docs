@@ -1423,9 +1423,7 @@ Sample response deleting the old page (page 1) and adding page 2
 <TabItem value="rest">
 The HTTP request for `MORE_ROWS` names the subscription in the `SUBSCRIPTION_REF` header: use the `SOURCE_REF` of the `DATA_LOGON` that created it. Without a `SUBSCRIPTION_REF` header, the `SOURCE_REF` header names the subscription instead.
 
-The reply is a 200 with `MORE_ROWS_ACK`. The `SOURCE_REF` it carries depends on which process holds the subscription (see [HTTP polling](#http-polling)):
-- A Data Server that holds its own subscriptions sends the subscription's `SOURCE_REF` (`123` below).
-- The Genesis Router sends the `SOURCE_REF` of the `PUT` (`124` below).
+The reply is a 200 with `MORE_ROWS_ACK`, which carries the `SOURCE_REF` of the `PUT` (`124` below).
 
 Request
 ```
@@ -1437,7 +1435,7 @@ USER_NAME: admin
 SUBSCRIPTION_REF: 123
 ```
 
-`MORE_ROWS_ACK` Response when the Data Server holds the subscription
+`MORE_ROWS_ACK` Response
 ```
 HTTP/1.1 200 OK
 content-type: application/json
@@ -1446,7 +1444,7 @@ connection: keep-alive
 
 {
   "MESSAGE_TYPE": "MORE_ROWS_ACK",
-  "SOURCE_REF": "123"
+  "SOURCE_REF": "124"
 }
 ```
 
@@ -1487,7 +1485,7 @@ connection: keep-alive
 ```
 
 If the `DATA_LOGON` subscription started in pagination mode, you must provide the VIEW_NUMBER payload as part of the `MORE_ROWS` body.
-When `MORE_ROWS` is called in pagination mode, the next `GET` request after the `MORE_ROWS` will provide the next `QUERY_UPDATE` message containing DELETE updates for all the rows removed from the previous
+When `MORE_ROWS` is called in pagination mode, the next `GET` request after a successful `MORE_ROWS_ACK` message response will provide the next `QUERY_UPDATE` message containing DELETE updates for all the rows removed from the previous
 page and INSERT updates for the new rows in the page.
 
 So, in the case of a previous `DATA_LOGON` subscription using pagination and MAX_ROWS=2, 2 rows will be DELETED and 2 ROWS will be added for each `MORE_ROWS` call selecting a new page.
@@ -1508,7 +1506,7 @@ SUBSCRIPTION_REF: 123
 }
 ```
 
-`MORE_ROWS_ACK` Response when the Data Server holds the subscription
+`MORE_ROWS_ACK` Response
 ```
 HTTP/1.1 200 OK
 content-type: application/json
@@ -1517,7 +1515,7 @@ connection: keep-alive
 
 {
   "MESSAGE_TYPE": "MORE_ROWS_ACK",
-  "SOURCE_REF": "123"
+  "SOURCE_REF": "124"
 }
 ```
 
@@ -1649,7 +1647,7 @@ Response with the new column data
 ```
 </TabItem>
 <TabItem value="rest">
-The HTTP request for `MORE_COLUMNS` is a `PUT` whose `DETAILS` hold `ADD_COLUMNS` or `DROP_COLUMNS`. It names the subscription in the same way as [`MORE_ROWS`](#more_rows). The reply is a 200 with `MORE_COLUMNS_ACK`, which carries the subscription's `SOURCE_REF` (`123` below) when the Data Server holds the subscription, and the `SOURCE_REF` of the `PUT` (`124` below) when the Genesis Router does.
+The HTTP request for `MORE_COLUMNS` is a `PUT` whose `DETAILS` hold `ADD_COLUMNS` or `DROP_COLUMNS`. It names the subscription in the same way as [`MORE_ROWS`](#more_rows). The reply is a 200 with `MORE_COLUMNS_ACK`, which carries the `SOURCE_REF` of the `PUT` (`124` below).
 
 ```
 PUT http://localhost:9064/all-trades
@@ -1664,7 +1662,7 @@ SUBSCRIPTION_REF: 123
   }
 }
 ```
-`MORE_COLUMNS_ACK` Response when the Data Server holds the subscription
+`MORE_COLUMNS_ACK` Response
 ```
 HTTP/1.1 200 OK
 content-type: application/json
@@ -1673,7 +1671,7 @@ connection: keep-alive
 
 {
   "MESSAGE_TYPE": "MORE_COLUMNS_ACK",
-  "SOURCE_REF": "123"
+  "SOURCE_REF": "124"
 }
 ```
 `GET` Request to retrieve updated data:
@@ -1779,7 +1777,7 @@ A client that uses HTTP instead of a WebSocket polls for updates: `POST` subscri
 | WebSocket | Genesis Router with the HTTP proxy off | Genesis Router | `pollingTimeout` in `genesis-router.kts` (deprecated) |
 | TCP | Genesis Router | Genesis Router | `pollingTimeout` in `genesis-router.kts` (deprecated) |
 
-The paths, request bodies and headers are the same in every case, so a polling client works unchanged when it is pointed at the Data Server's process port. On the process port, the Data Server authenticates each call itself; see [Authentication](/develop/server-capabilities/runtime-configuration/process-http-endpoints/#authentication).
+The request bodies and headers are the same in every case. So is the path, as long as it is in lower case with hyphens, such as `/all-trades`. The router also accepts other spellings, such as `/ALL_TRADES` or `/all_trades`, whether or not it forwards the call, but the Data Server's process port returns 404 for them. On the process port, the Data Server authenticates each call itself; see [Authentication](/develop/server-capabilities/runtime-configuration/process-http-endpoints/#authentication).
 
 ```kotlin
 dataServer {
@@ -1791,18 +1789,10 @@ dataServer {
 
 Whichever process holds the subscription:
 
+- `GET`, `PUT` and `DELETE` name the subscription in the `SUBSCRIPTION_REF` header, or in `SOURCE_REF` if there is no `SUBSCRIPTION_REF`. The reply carries the `SOURCE_REF` of the request it answers.
 - Only the session that created a subscription can reach it. A call from another session gets the same 404 as an unknown subscription.
 - Every call that names the subscription restarts its timeout. Updates from the database do not. Once it has timed out, a call that names it gets 404 `Dataserver subscription does not exist`, and the client must subscribe again.
 - When a session ends, its subscriptions end too, without waiting for the timeout. Logging out ends a session, and so does refreshing its token. Subscriptions held by other sessions keep running.
-
-#### Where the Data Server and the router differ
-
-| | Data Server | Genesis Router |
-|---|---|---|
-| `SOURCE_REF` in the reply to a `PUT` | The subscription's | The one sent with the `PUT` |
-| Path | Lower case with hyphens only: `/all-trades` | Also accepts the query name: `/ALL_TRADES` |
-
-A router that forwards calls to the Data Server passes the path on as it was sent, so `/ALL_TRADES` gets 404 there. Use `/all-trades`, which works in every case.
 
 #### Errors from the Data Server
 
