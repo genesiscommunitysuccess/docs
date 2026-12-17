@@ -1423,9 +1423,9 @@ Sample response deleting the old page (page 1) and adding page 2
 <TabItem value="rest">
 The HTTP request for `MORE_ROWS` names the subscription in the `SUBSCRIPTION_REF` header: use the `SOURCE_REF` of the `DATA_LOGON` that created it. Without a `SUBSCRIPTION_REF` header, the `SOURCE_REF` header names the subscription instead.
 
-The reply depends on which process holds the subscription (see [HTTP polling](#http-polling)):
-- A Data Server on the WebSocket messaging channel replies 200 with `MORE_ROWS_ACK`. The acknowledgement carries the subscription's `SOURCE_REF` (`123` below), not the `SOURCE_REF` of the `PUT`.
-- The Genesis Router passes `MORE_ROWS` on to the Data Server, but when the `PUT` arrives on a different connection from the `POST` that created the subscription, the router sends no HTTP reply to it. The next `GET` still returns the new rows.
+The reply is a 200 with `MORE_ROWS_ACK`. The `SOURCE_REF` it carries depends on which process holds the subscription (see [HTTP polling](#http-polling)):
+- A Data Server that holds its own subscriptions sends the subscription's `SOURCE_REF` (`123` below).
+- The Genesis Router sends the `SOURCE_REF` of the `PUT` (`124` below).
 
 Request
 ```
@@ -1437,7 +1437,7 @@ USER_NAME: admin
 SUBSCRIPTION_REF: 123
 ```
 
-`MORE_ROWS_ACK` Response from a Data Server on the WebSocket channel
+`MORE_ROWS_ACK` Response when the Data Server holds the subscription
 ```
 HTTP/1.1 200 OK
 content-type: application/json
@@ -1508,7 +1508,7 @@ SUBSCRIPTION_REF: 123
 }
 ```
 
-`MORE_ROWS_ACK` Response from a Data Server on the WebSocket channel
+`MORE_ROWS_ACK` Response when the Data Server holds the subscription
 ```
 HTTP/1.1 200 OK
 content-type: application/json
@@ -1649,9 +1649,7 @@ Response with the new column data
 ```
 </TabItem>
 <TabItem value="rest">
-The HTTP request for `MORE_COLUMNS` is a `PUT` whose `DETAILS` hold `ADD_COLUMNS` or `DROP_COLUMNS`. It names the subscription in the same way as [`MORE_ROWS`](#more_rows), and gets the same kind of reply:
-- A Data Server on the WebSocket messaging channel replies 200 with `MORE_COLUMNS_ACK`, carrying the subscription's `SOURCE_REF` (`123` below).
-- The Genesis Router passes `MORE_COLUMNS` on to the Data Server, but when the `PUT` arrives on a different connection from the `POST` that created the subscription, the router sends no HTTP reply to it. The next `GET` still returns the changed columns.
+The HTTP request for `MORE_COLUMNS` is a `PUT` whose `DETAILS` hold `ADD_COLUMNS` or `DROP_COLUMNS`. It names the subscription in the same way as [`MORE_ROWS`](#more_rows). The reply is a 200 with `MORE_COLUMNS_ACK`, which carries the subscription's `SOURCE_REF` (`123` below) when the Data Server holds the subscription, and the `SOURCE_REF` of the `PUT` (`124` below) when the Genesis Router does.
 
 ```
 PUT http://localhost:9064/all-trades
@@ -1666,7 +1664,7 @@ SUBSCRIPTION_REF: 123
   }
 }
 ```
-`MORE_COLUMNS_ACK` Response from a Data Server on the WebSocket channel
+`MORE_COLUMNS_ACK` Response when the Data Server holds the subscription
 ```
 HTTP/1.1 200 OK
 content-type: application/json
@@ -1791,17 +1789,20 @@ dataServer {
 }
 ```
 
-In both cases, a subscription can only be reached by the session that created it. A call from another session gets the same 404 as an unknown subscription.
+Whichever process holds the subscription:
+
+- Only the session that created a subscription can reach it. A call from another session gets the same 404 as an unknown subscription.
+- Every call that names the subscription restarts its timeout. Updates from the database do not. Once it has timed out, a call that names it gets 404 `Dataserver subscription does not exist`, and the client must subscribe again.
+- When a session ends, its subscriptions end too, without waiting for the timeout. Logging out ends a session, and so does refreshing its token. Subscriptions held by other sessions keep running.
 
 #### Where the Data Server and the router differ
 
 | | Data Server | Genesis Router |
 |---|---|---|
-| Reply to a `PUT` | 200 with `MORE_ROWS_ACK` or `MORE_COLUMNS_ACK`, carrying the subscription's `SOURCE_REF` | None when the `PUT` arrives on a different connection from the `POST` that created the subscription. The change still takes effect |
-| Logging out, or the session expiring | Ends that session's subscriptions straight away. Other sessions' subscriptions keep running | The subscriptions keep running until a `DELETE` or the polling timeout |
-| Timeout | `httpPollingTimeout`, default 60 seconds. Every call that names the subscription restarts it | `pollingTimeout`, default 60 seconds |
+| `SOURCE_REF` in the reply to a `PUT` | The subscription's | The one sent with the `PUT` |
+| Path | Lower case with hyphens only: `/all-trades` | Also accepts the query name: `/ALL_TRADES` |
 
-When a subscription times out, a call that names it gets 404 `Dataserver subscription does not exist`, from either process.
+A router that forwards calls to the Data Server passes the path on as it was sent, so `/ALL_TRADES` gets 404 there. Use `/all-trades`, which works in every case.
 
 #### Errors from the Data Server
 
