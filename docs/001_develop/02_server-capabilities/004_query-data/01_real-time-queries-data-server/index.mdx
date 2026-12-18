@@ -1177,7 +1177,7 @@ SESSION_AUTH_TOKEN: SIlvjfUpkfXtGxfiQk1DDvVRlojKtNIM
 USER_NAME: admin
 ```
 
-The response contains the update of data (new/modified/deleted rows since the last update), gathered into one `QUERY_UPDATE`. The `ROW_REF` value is used to reference the given row previously returned. A `QUERY_UPDATE` with no `ROW` means there was no change to the underlying data since the last request. A `GET` response carries no `SEQUENCE_ID` or `ROWS_COUNT`; only the first `QUERY_UPDATE`, returned by the `POST`, has them.
+The response contains the update of data (new/modified/deleted rows since the last update). The `ROW_REF` value is used to reference the given row previously returned. An empty `QUERY_UPDATE` response means there was no change to the underlying data since the last request. The rows since the last request are gathered into one `QUERY_UPDATE`. A `GET` response carries no `SEQUENCE_ID` or `ROWS_COUNT`; only the first `QUERY_UPDATE`, returned by the `POST`, has them.
 
 In this example response, we receive a new row and a modify to the initial row (note that on the websocket example we receive in real-time as separate messages)
 ```
@@ -1421,9 +1421,10 @@ Sample response deleting the old page (page 1) and adding page 2
 
 </TabItem>
 <TabItem value="rest">
-The HTTP request for `MORE_ROWS` names the subscription in the `SUBSCRIPTION_REF` header: use the `SOURCE_REF` of the `DATA_LOGON` that created it. Without a `SUBSCRIPTION_REF` header, the `SOURCE_REF` header names the subscription instead.
-
-The reply is a 200 with `MORE_ROWS_ACK`, which carries the `SOURCE_REF` of the `PUT` (`124` below).
+The HTTP request for `MORE_ROWS` *requires* a `SUBSCRIPTION_REF` value within the HTTP headers to reference the original dataserver subscription.
+For clarity:
+- The `SUBSCRIPTION_REF` header should be the same value as the one inside the `DATA_LOGON` message  used to create the target dataserver subscription.
+- `SOURCE_REF` should be unique and will be part of the `MORE_ROWS_ACK` message received as a response to the `MORE_ROWS` request.
 
 Request
 ```
@@ -1647,8 +1648,10 @@ Response with the new column data
 ```
 </TabItem>
 <TabItem value="rest">
-The HTTP request for `MORE_COLUMNS` is a `PUT` whose `DETAILS` hold `ADD_COLUMNS` or `DROP_COLUMNS`. It names the subscription in the same way as [`MORE_ROWS`](#more_rows). The reply is a 200 with `MORE_COLUMNS_ACK`, which carries the `SOURCE_REF` of the `PUT` (`124` below).
-
+The HTTP request for `MORE_COLUMNS` *requires* a `SUBSCRIPTION_REF` value within the HTTP headers to reference the original dataserver subscription.
+For clarity:
+- The `SUBSCRIPTION_REF` header should be the same value as the one inside the `DATA_LOGON` message  used to create the target dataserver subscription.
+- `SOURCE_REF` should be unique and will be part of the `MORE_COLUMNS_ACK` message received as a response to the `MORE_COLUMNS` request.
 ```
 PUT http://localhost:9064/all-trades
 Content-Type: application/json
