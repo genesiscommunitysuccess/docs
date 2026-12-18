@@ -762,6 +762,7 @@ dataServer {
 |`onStringOverflow`|Controls how the system responds to a string overflow. There are two options: `IGNORE_ROW` and `TRUNCATE_FIELD`. See the [String overflows](#handling-string-overflows) topic for details. LMDB only |IGNORE_ROW |Yes|
 |`enableTypeAwareCriteriaEvaluator`|This enables the type-aware criteria evaluator. See the [type-aware criteria evaluator](#using-the-type-aware-criteria-evaluator) topic for details. |`false`|Yes|
 |`importEntityIndices`| Enables/disables the automatic definition of dataserver indices based on the source table/view indices. |`false`|Yes|
+|`httpPollingTimeout`| How long an [HTTP polling](#http-polling) subscription lives without a call that names it before the Data Server ends it. Only used by a Data Server on the WebSocket messaging channel. This is a `kotlin.time.Duration`, such as `90.seconds`, and must be positive |`60.seconds`|No|
 
 ###### LMDB allocation and WARNING state
 This applies only to queries that use the LMDB cache backend. When the LMDB consumes most of the space allocated by `lmdbAllocateSize`, the status of the Data Server process is automatically changed to `WARNING`.
@@ -985,7 +986,7 @@ To control the flow of data and allow for filtering  and ordering, the following
 | Option           | Default | Description                                                                                                                                                                                                                                                                                                                                           |
 |------------------|---------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `MAX_ROWS`       | 250     | Maximum number of rows to be returned as part of the initial message, and as part of any additional; [read more below](#rows--view-concepts)                                                                                                                                                                                                          |
-| `MAX_VIEW`       | 1000    | Maximum number of rows to track as part of a front-end view; see below for more; [read more below](#rows--view-concepts). If set to 0, the view will grow to a maximum size of 2147483647 (Java Integer.MAX_VALUE)                                                                                                                                    |
+| `MAX_VIEW`       | 1000 (250 over HTTP) | Maximum number of rows to track as part of a front-end view; see below for more; [read more below](#rows--view-concepts). If set to 0, the view will grow to a maximum size of 2147483647 (Java Integer.MAX_VALUE). An HTTP `POST` that leaves it out gets 250                                                                                            |
 | `MOVING_VIEW`    | `true`  | Defines the behaviour of the front-end view when it receives new rows in real time. If `MOVING_VIEW` is set to `true`, and `MAX_VIEW` is reached, any new rows arriving from the query will start replacing the oldest rows in the view. This guarantees that only the most recent rows are shown by default; [read more below](#rows--view-concepts) |
 | `VIEW_NUMBER`    | 0       | If set to a number different than 0, enables pagination mode and forces `MAX_VIEW` to have the same size as `MAX_ROWS` (i.e. `MAX_ROWS` becomes the page size) and sets `MOVING_VIEW` to `false` (i.e. rows in a page won't be replaced); [read more below](#rows--view-concepts)                                                                     |
 | `CRITERIA_MATCH` |         | The front end can send an expression or a Groovy expression to perform filtering on the query server; these remain active for the life of the subscription. For example: `Expr.dateIsBefore(TRADE_DATE,'20150518')` or `QUANTITY > 10000`; [read more below](#criteria_match)                                                                         |
@@ -1164,7 +1165,7 @@ The path is the query name in lower case with underscores replaced by hyphens (`
 
 Use the `GET` method to retrieve real-time updates from the subscription. No payload is necessary in the `GET` request body, only the URL and the relevant HTTP headers.
 
-The Data Server subscription will be destroyed if it is not queried within the configured polling timeout period.
+The Data Server subscription will be destroyed if it is not queried within the polling timeout; see [HTTP polling](#http-polling) for which timeout applies.
 
 The `SOURCE_REF` should match that used in the original DATA_LOGON (subscription).
 
@@ -1176,7 +1177,7 @@ SESSION_AUTH_TOKEN: SIlvjfUpkfXtGxfiQk1DDvVRlojKtNIM
 USER_NAME: admin
 ```
 
-The response contains the update of data (new/modified/deleted rows since the last update). The `ROW_REF` value is used to reference the given row previously returned. An empty `QUERY_UPDATE` response means there was no change to the underlying data since the last request.
+The response contains the update of data (new/modified/deleted rows since the last update). The `ROW_REF` value is used to reference the given row previously returned. An empty `QUERY_UPDATE` response means there was no change to the underlying data since the last request. The rows since the last request are gathered into one `QUERY_UPDATE`. A `GET` response carries no `SEQUENCE_ID` or `ROWS_COUNT`; only the first `QUERY_UPDATE`, returned by the `POST`, has them.
 
 In this example response, we receive a new row and a modify to the initial row (note that on the websocket example we receive in real-time as separate messages)
 ```
@@ -1207,8 +1208,7 @@ connection: keep-alive
       }
     },
   ],
-  "SOURCE_REF": "123",
-  "SEQUENCE_ID": 2
+  "SOURCE_REF": "123"
 }
 ```
 </TabItem>
@@ -1481,7 +1481,6 @@ connection: keep-alive
     }
   ],
   "SOURCE_REF": "123",
-  "SEQUENCE_ID": 3,
   "MORE_ROWS": false
 }
 ```
@@ -1578,7 +1577,6 @@ connection: keep-alive
     }
   ],
   "SOURCE_REF": "123",
-  "SEQUENCE_ID": 3,
   "MORE_ROWS": false
 }
 ```
@@ -1770,6 +1768,70 @@ connection: keep-alive
 </TabItem>
 </Tabs>
 
+
+### HTTP polling
+
+A client that uses HTTP instead of a WebSocket polls for updates: `POST` subscribes, `GET` polls, `PUT` asks for more rows or changes the columns, and `DELETE` ends the subscription. The process that holds the subscription buffers its updates between polls, in its own memory. Which process that is depends on the Data Server's [messaging channel](/develop/server-capabilities/runtime-configuration/process-http-endpoints/#enable-the-websocket-channel) and on the router's [HTTP proxy](/develop/server-capabilities/runtime-configuration/genesis-router/#http-proxy):
+
+| Data Server channel | Calls sent to | Subscription held by | Timeout setting |
+|---|---|---|---|
+| WebSocket | Genesis Router with `httpProxyEnabled = true`, which forwards them to the Data Server | Data Server | `httpPollingTimeout` in the Data Server's [`config`](#global-config) |
+| WebSocket | Genesis Router with the HTTP proxy off | Genesis Router | `pollingTimeout` in `genesis-router.kts` (deprecated) |
+| TCP | Genesis Router | Genesis Router | `pollingTimeout` in `genesis-router.kts` (deprecated) |
+
+The paths, request bodies and headers are the same in every case. The router accepts the path in lower case with hyphens, such as `/all-trades`, or in other spellings, such as `/ALL_TRADES` or `/all_trades`.
+
+```kotlin
+dataServer {
+    config {
+        httpPollingTimeout = 90.seconds
+    }
+}
+```
+
+Whichever process holds the subscription:
+
+- `GET`, `PUT` and `DELETE` name the subscription in the `SUBSCRIPTION_REF` header, or in `SOURCE_REF` if there is no `SUBSCRIPTION_REF`. The reply carries the `SOURCE_REF` of the request it answers.
+- Only the session that created a subscription can reach it. A call from another session gets the same 404 as an unknown subscription.
+- Every call that names the subscription restarts its timeout. Updates from the database do not. Once it has timed out, a call that names it gets 404 `Dataserver subscription does not exist`, and the client must subscribe again.
+- When a session ends, its subscriptions end too, without waiting for the timeout. Logging out ends a session, and so does refreshing its token. Subscriptions held by other sessions keep running.
+
+#### Errors from the Data Server
+
+| Situation | Status |
+|---|---|
+| The request has no session | 401 |
+| The body of a `POST` or `PUT` can't be read | 400 |
+| The subscription does not exist, has timed out, or belongs to another session | 404 `Dataserver subscription does not exist` |
+| A `POST` reuses the `SOURCE_REF` of a live subscription | 409 |
+| The Data Server does not reply within [`ReqRepTimeout`](/develop/server-capabilities/runtime-configuration/system-definition/) (60 seconds by default) | 504 |
+
+#### Front-end paths
+
+In HTTP mode, the Genesis front end pages a grid and ends a subscription with `POST` calls to three paths that do not name the query:
+
+| Path | Names the subscription in | Body | Reply |
+|---|---|---|---|
+| `POST /more-rows` | `DETAILS.SOURCE_REF` | `DETAILS` as for [`MORE_ROWS`](#more_rows) | `MORE_ROWS_ACK` |
+| `POST /more-columns` | `DETAILS.SOURCE_REF` | `DETAILS` with `ADD_COLUMNS` or `DROP_COLUMNS` | `MORE_COLUMNS_ACK` |
+| `POST /data-logoff` | `SOURCE_REF` (a `SOURCE_REF` header takes precedence over the body) | | `LOGOFF_ACK` |
+
+For `/more-rows` and `/more-columns`, the reply carries the `SOURCE_REF` of the request itself, taken from the `SOURCE_REF` header or else from the body, not the subscription's.
+
+```
+POST http://localhost:9064/more-rows
+Content-Type: application/json
+SESSION_AUTH_TOKEN: SIlvjfUpkfXtGxfiQk1DDvVRlojKtNIM
+{
+  "MESSAGE_TYPE": "MORE_ROWS",
+  "SOURCE_REF": "125",
+  "DETAILS": {
+    "SOURCE_REF": "123"
+  }
+}
+```
+
+Because these paths do not name the query, the router records which Data Server each forwarded `POST` went to, when the `POST` succeeds, and sends the three paths for that subscription there. It forgets a record when the subscription is logged off, when a call for it gets 404, when the session ends, or after 12 hours with no call for it. Calls for a subscription the router did not forward are handled by the router itself.
 
 ## Metrics
 
