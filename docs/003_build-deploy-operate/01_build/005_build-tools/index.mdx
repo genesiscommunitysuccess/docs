@@ -169,7 +169,13 @@ However, care should be taken to remove this overwrite once the platform is upgr
 
 ```kotlin
 dependencies {
-    // remove once#### Overwriting Jackson
+    // remove once Genesis platform version is upgraded
+    // to cover CVE-2020-1234
+    genesisRuntime(platform("com.example:example-bom:1.2.3"))
+}
+```
+
+#### Overwriting Jackson
 
 You can overwrite Jackson with a newer patch release of the minor version that your Genesis version uses. Don't move to a different minor or major version.
 
@@ -191,10 +197,6 @@ dependencies {
     genesisRuntime(platform("tools.jackson:jackson-bom:3.1.9"))
 }
 ```
-
-rite the one that contains the vulnerability:
-* Jackson 3: `tools.jackson:jackson-bom`
-* Jackson 2: `com.fasterxml.jackson:jackson-bom`
 
 Please note that the same dependency resolution algorithm will be used when running a Genesis Application locally,
 using the [IntelliJ plugin](/develop/development-environment/intellij-plugin) or [Genesis Start](/develop/development-environment/genesis-start).
