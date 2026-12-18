@@ -200,10 +200,10 @@ dependencies {
 }
 ```
 
-`compileClasspath` still shows the version Genesis uses after you add the BOM. To check the overwrite, run:
+`compileClasspath` still shows the version Genesis uses after you add the BOM. To check the overwrite, run `dependencyInsight` against a process classpath. These configurations are named `<module>_CLASSPATH`, and `./gradlew :<app-name>-app:dependencyGraph` lists them. For example:
 
 ```shell
-./gradlew :<app-name>-app:dependencyGraph
+./gradlew :<app-name>-app:dependencyInsight --configuration genesis-router_CLASSPATH --dependency jackson-databind
 ```
 
 Please note that the same dependency resolution algorithm will be used when running a Genesis Application locally,
