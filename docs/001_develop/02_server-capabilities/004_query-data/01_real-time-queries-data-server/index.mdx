@@ -1161,7 +1161,7 @@ connection: keep-alive
   "SEQUENCE_ID": 1
 }
 ```
-The path is the query name in lower case with underscores replaced by hyphens (`ALL_TRADES` → `/all-trades`), served by the [Genesis Router](/develop/server-capabilities/runtime-configuration/genesis-router/) on its HTTP port (9064 by default). A Data Server on the WebSocket messaging channel also serves the same path on its own process port; see [HTTP polling](#http-polling) for which of the two holds the subscription.
+The path is the query name in lower case with underscores replaced by hyphens (`ALL_TRADES` → `/all-trades`), served by the [Genesis Router](/develop/server-capabilities/runtime-configuration/genesis-router/) on its HTTP port (9064 by default).
 
 Use the `GET` method to retrieve real-time updates from the subscription. No payload is necessary in the `GET` request body, only the URL and the relevant HTTP headers.
 
@@ -1775,12 +1775,11 @@ A client that uses HTTP instead of a WebSocket polls for updates: `POST` subscri
 
 | Data Server channel | Calls sent to | Subscription held by | Timeout setting |
 |---|---|---|---|
-| WebSocket | The Data Server's process port | Data Server | `httpPollingTimeout` in the Data Server's [`config`](#global-config) |
 | WebSocket | Genesis Router with `httpProxyEnabled = true`, which forwards them to the Data Server | Data Server | `httpPollingTimeout` in the Data Server's [`config`](#global-config) |
 | WebSocket | Genesis Router with the HTTP proxy off | Genesis Router | `pollingTimeout` in `genesis-router.kts` (deprecated) |
 | TCP | Genesis Router | Genesis Router | `pollingTimeout` in `genesis-router.kts` (deprecated) |
 
-The request bodies and headers are the same in every case. So is the path, as long as it is in lower case with hyphens, such as `/all-trades`. The router also accepts other spellings, such as `/ALL_TRADES` or `/all_trades`, whether or not it forwards the call, but the Data Server's process port returns 404 for them. On the process port, the Data Server authenticates each call itself; see [Authentication](/develop/server-capabilities/runtime-configuration/process-http-endpoints/#authentication).
+The paths, request bodies and headers are the same in every case. The router accepts the path in lower case with hyphens, such as `/all-trades`, or in other spellings, such as `/ALL_TRADES` or `/all_trades`.
 
 ```kotlin
 dataServer {
@@ -1809,7 +1808,7 @@ Whichever process holds the subscription:
 
 #### Front-end paths
 
-In HTTP mode, the Genesis front end pages a grid and ends a subscription with `POST` calls to three paths that do not name the query. A Data Server on the WebSocket channel serves them on its process port:
+In HTTP mode, the Genesis front end pages a grid and ends a subscription with `POST` calls to three paths that do not name the query:
 
 | Path | Names the subscription in | Body | Reply |
 |---|---|---|---|
