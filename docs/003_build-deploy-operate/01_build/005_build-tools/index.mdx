@@ -163,33 +163,36 @@ constraints {
 #### Overwriting using a BOM
 
 In exceptional cases, a whole suite of dependencies might need to be overwritten.
-In that case, if a library provides a BOM, you can use `enforcedPlatform`.
+In that case, if a library provides a BOM, you can import it with `platform`.
+Don't use `enforcedPlatform`: it forces every version in the BOM, so it can also downgrade dependencies that Genesis uses at a newer version.
 However, care should be taken to remove this overwrite once the platform is upgraded.
 
 ```kotlin
 dependencies {
-    // remove once Genesis platform version is upgraded
-    // to cover CVE-2020-1234
-    genesisRuntime(enforcedPlatform("com.example:example-bom:1.2.3"))
-}
-```
-
-#### Overwriting Jackson
+    // remove once#### Overwriting Jackson
 
 You can overwrite Jackson with a newer patch release of the minor version that your Genesis version uses. Don't move to a different minor or major version.
 
-Use the Jackson BOM, so that all the Jackson modules stay on the same version. Import it with `platform`, not `enforcedPlatform`, because `enforcedPlatform` can also downgrade dependencies.
+To see which Jackson version your Genesis version uses, run:
 
-For example, Genesis 8.15 uses Jackson 2.21:
+```shell
+./gradlew :<app-name>-app:dependencyInsight --configuration compileClasspath --dependency jackson-databind
+```
+
+Genesis 10.0 uses Jackson 3, and keeps Jackson 2 for libraries that need it. They have separate BOMs, so overwrite the one that contains the vulnerability:
+* Jackson 3: `tools.jackson:jackson-bom`
+* Jackson 2: `com.fasterxml.jackson:jackson-bom`
+
+Import the BOM with `platform`, as in [Overwriting using a BOM](#overwriting-using-a-bom), so that all the Jackson modules stay on the same version. For example, if your Genesis version uses Jackson 3.1.8:
 
 ```kotlin
 dependencies {
     // remove once Genesis platform version is upgraded
-    genesisRuntime(platform("com.fasterxml.jackson:jackson-bom:2.21.8"))
+    genesisRuntime(platform("tools.jackson:jackson-bom:3.1.9"))
 }
 ```
 
-Genesis 10.0 uses Jackson 3.1, and keeps Jackson 2.22 for libraries that need it. They have separate BOMs, so overwrite the one that contains the vulnerability:
+rite the one that contains the vulnerability:
 * Jackson 3: `tools.jackson:jackson-bom`
 * Jackson 2: `com.fasterxml.jackson:jackson-bom`
 
