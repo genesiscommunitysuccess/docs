@@ -163,20 +163,48 @@ constraints {
 #### Overwriting using a BOM
 
 In exceptional cases, a whole suite of dependencies might need to be overwritten.
-In that case, if a library provides a BOM, you can use `enforcedPlatform`.
+In that case, if a library provides a BOM, you can import it with `platform`.
+Don't use `enforcedPlatform`: it forces every version in the BOM, so it can also downgrade dependencies that Genesis uses at a newer version.
 However, care should be taken to remove this overwrite once the platform is upgraded.
 
 ```kotlin
 dependencies {
     // remove once Genesis platform version is upgraded
     // to cover CVE-2020-1234
-    genesisRuntime(enforcedPlatform("com.example:example-bom:1.2.3"))
+    genesisRuntime(platform("com.example:example-bom:1.2.3"))
 }
 ```
 
-:::note
-The Genesis platform manages the Jackson versions it uses. Don't declare your own Jackson version or Jackson BOM in your application.
-:::
+#### Overwriting Jackson
+
+With dynamic deployments enabled, you can overwrite Jackson with a newer patch release of the minor version that your Genesis version uses. Don't move to a different minor or major version.
+
+To see which Jackson version your Genesis version uses, run:
+
+```shell
+./gradlew :<app-name>-app:dependencyInsight --configuration compileClasspath --dependency jackson-databind
+```
+
+Genesis 10.0 and later use Jackson 3, and keep Jackson 2 for libraries that need it. They have separate BOMs, so overwrite the one that contains the vulnerability:
+* Jackson 3: `tools.jackson:jackson-bom`
+* Jackson 2: `com.fasterxml.jackson:jackson-bom`
+
+Genesis 8.x uses only Jackson 2, so overwrite `com.fasterxml.jackson:jackson-bom`.
+
+Import the BOM with `platform`, as in [Overwriting using a BOM](#overwriting-using-a-bom), so that all the Jackson modules stay on the same version. For example, if your Genesis version uses Jackson 3.1.8:
+
+```kotlin
+dependencies {
+    // remove once Genesis platform version is upgraded
+    genesisRuntime(platform("tools.jackson:jackson-bom:3.1.9"))
+}
+```
+
+`compileClasspath` still shows the version Genesis uses after you add the BOM. To check the overwrite, run `dependencyInsight` against a process classpath. These configurations are named `<module>_CLASSPATH`, and `./gradlew :<app-name>-app:dependencyGraph` lists them. For example:
+
+```shell
+./gradlew :<app-name>-app:dependencyInsight --configuration genesis-router_CLASSPATH --dependency jackson-databind
+```
 
 Please note that the same dependency resolution algorithm will be used when running a Genesis Application locally,
 using the [IntelliJ plugin](/develop/development-environment/intellij-plugin) or [Genesis Start](/develop/development-environment/genesis-start).
