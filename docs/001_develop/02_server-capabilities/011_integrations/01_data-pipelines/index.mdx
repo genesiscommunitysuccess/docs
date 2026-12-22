@@ -1094,7 +1094,7 @@ The sink holds an event and retries it with a backoff, under your `retry` settin
 - the target replies with an UNAVAILABLE NACK
 - a request gets no reply within `timeout` (re-sent up to the three-timeout limit below)
 
-Delivery is therefore at-least-once: after a retry, the same event can arrive twice. It is re-sent unchanged. A request that got no reply may only have been slow, so the target can process both the original and the re-sent copy, up to three copies in total. The event handler doesn't dedup re-sent events, so an event handler that must not run twice for the same event has to dedup itself.
+Delivery is therefore at-least-once: after a retry, the same event can arrive twice. It is re-sent unchanged. A request that got no reply may only have been slow, so the target can process both the original and the re-sent copy. The event handler doesn't dedup re-sent events, so a handler that must not run twice for the same event has to dedup itself.
 
 The sink stops retrying, or doesn't retry, and throws an exception instead in these cases:
 
