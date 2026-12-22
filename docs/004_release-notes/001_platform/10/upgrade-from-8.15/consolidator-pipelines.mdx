@@ -236,6 +236,8 @@ The error raised for the file says which of these happened.
 | The target replies with any other NACK | Logged at error level | Unchanged |
 | No reply within `timeout` | Throws | Re-sent with backoff, and throws on the third timeout. A slow target can process the event more than once. Inside `txDbSink()`, it gives up after `timeout` and throws. |
 
+In a batch pipeline, `txDbSink()` makes no difference: completion handlers run outside its transaction, so the handler behaves as it does outside `txDbSink()`.
+
 **What goes wrong if you skip this:** a pipeline whose target service is missing, or whose event name is misspelt, stalls instead of failing, and so does one whose target keeps replying UNAVAILABLE. Any `onUncaughtError` handling or alerting that relied on the error no longer runs.
 
 **What to do:**
