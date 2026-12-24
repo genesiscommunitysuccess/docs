@@ -1084,20 +1084,21 @@ The delivery policy controls how the platform handles timeouts, retries and nega
 | Option | Description | Default |
 |---|---|---|
 | `timeout` | The timeout in seconds for each event delivery request. | `10` |
-| `retry` | The retry mode when no target is reachable or the target replies with an UNAVAILABLE NACK. Use `holdUntilDelivered()` to hold the event until it is accepted (never drops the event on UNAVAILABLE; see below for `throwOnNack()` errors). Use `holdWithDeadline(maxWaitMs)` to give up and throw an exception once the deadline, in milliseconds, has passed. | `holdUntilDelivered()` |
+| `retry` | The retry mode when no target is reachable, the target replies with an UNAVAILABLE NACK, or a request gets no reply within `timeout`. Use `holdUntilDelivered()` to hold the event until it is accepted (never drops the event on UNAVAILABLE; see below for `throwOnNack()` errors). Use `holdWithDeadline(maxWaitMs)` to give up and throw an exception once the deadline, in milliseconds, has passed. Both re-send a request that gets no reply, up to the three-timeout limit below. | `holdUntilDelivered()` |
 | `onNack` | The action to take when a NACK other than UNAVAILABLE is received. UNAVAILABLE NACKs are always retried under your `retry` setting. Use `throwOnNack()` to throw, `logOnNack()` to log at error level and continue. | `throwOnNack()` |
 
-The sink holds an event and retries it with a backoff, under your `retry` setting, whenever the event has definitely not been accepted:
+The sink holds an event and retries it with a backoff, under your `retry` setting, in these cases:
 
 - the target service can't be resolved
 - no instance of the target service is reachable
 - the target replies with an UNAVAILABLE NACK
+- a request gets no reply within `timeout` (re-sent up to the three-timeout limit below)
 
-Delivery is therefore at-least-once: after a retry, the same event can arrive twice. It is re-sent unchanged.
+Delivery is therefore at-least-once: after a retry, the same event can arrive twice. It is re-sent unchanged. A request that got no reply may only have been slow, so the target can process both the original and the re-sent copy. The event handler doesn't dedup re-sent events, so a handler that must not run twice for the same event has to dedup itself.
 
 The sink stops retrying, or doesn't retry, and throws an exception instead in these cases:
 
-- there is no reply within `timeout`
+- three requests for the same event get no reply within `timeout`. Other hold states in between don't reset that count. The exception reads `Timed out waiting for reply from <destination> after 3 timeouts`, followed by advice on what to check
 - any other error occurs while sending
 - the target replies with a NACK other than UNAVAILABLE and `onNack` is `throwOnNack()`
 - `retry` is `holdWithDeadline(maxWaitMs)` and the event has not been accepted when the deadline passes
@@ -1232,7 +1233,7 @@ pipelines {
 }
 ```
 
-`sendEventOnCompletion` always resolves the target service from `eventName`. An UNAVAILABLE NACK is always retried, as for [`eventSink`](#eventsink); any other NACK is logged at error level and the event is dropped, without throwing. You can't change how it retries an UNAVAILABLE NACK: it holds until the event is delivered, except inside a write transaction (`txDbSink()`), where it gives up after `timeout` and throws an exception. If the target service can't be resolved, or no instance of it is reachable, the handler holds and retries until the event is delivered, with no time limit; its `timeout` setting (10 seconds by default) only limits each request. Under `txDbSink()`, `timeout` limits the whole attempt instead. An event name that no running service handles, such as a misspelt one, holds the pipeline indefinitely, except under `txDbSink()`, where the handler gives up after `timeout` and throws an exception.
+`sendEventOnCompletion` always resolves the target service from `eventName`. An UNAVAILABLE NACK is always retried, as for [`eventSink`](#eventsink); any other NACK is logged at error level and the event is dropped, without throwing. You can't change how it retries an UNAVAILABLE NACK: it holds until the event is delivered, except inside a write transaction (`txDbSink()`), where it gives up after `timeout` and throws an exception. Outside `txDbSink()`, a request that gets no reply within `timeout` is re-sent and the handler throws an exception after three timeouts, as for `eventSink`; a handler that must not run twice for the same event has to dedup itself. If the target service can't be resolved, or no instance of it is reachable, the handler holds and retries until the event is delivered, with no time limit; its `timeout` setting (10 seconds by default) only limits each request. Under `txDbSink()`, `timeout` limits the whole attempt instead. An event name that no running service handles, such as a misspelt one, holds the pipeline indefinitely, except under `txDbSink()`, where the handler gives up after `timeout` and throws an exception. In a batch pipeline, `txDbSink()` makes no difference: completion handlers run outside its transaction, so the handler behaves as it does outside `txDbSink()`.
 
 In a real-time pipeline with `txDbSink()`, completion handlers run inside the write transaction, so the transaction stays open for as long as the handler holds, which under `txDbSink()` is at most `timeout`. If the database retries that transaction, the handler runs again and can send the event more than once. With `dbSink()`, or in a batch pipeline, a hold only stalls the pipeline. To pin the target service or set a deadline, use [`eventSink`](#eventsink) instead.
 
