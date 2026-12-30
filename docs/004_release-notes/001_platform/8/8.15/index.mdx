@@ -278,6 +278,35 @@ This release contains [breaking changes](#breaking-changes-guidance). Further de
 
 ### Patch releases
 
+#### 8.15.51
+
+###### Fixes
+
+* `genesis-db` : Drop Postgres index constraints with IF EXISTS and warn when one is missing
+
+#### 8.15.50
+
+###### Features
+
+* `genesis-net` : Close a connection whose client stops reading once its backlog passes a disconnect limit
+
+###### Fixes
+
+* `genesis-db` : Keep the default schema and drop only what an empty Postgres namespace resolves to
+* `genesis-db` : Re-read moved range for string/enum keys
+* `genesis-db` : recoverAll tracks each deadlock-retry attempt separately
+* `genesis-db` : Return one delete result per removed record from entity deleteAll by indexes
+* `genesis-db` : Round a daily range refresh's wait up so it never wakes before its time
+* `genesis-db` : Say which rows a short bulk modify missed
+* `genesis-db` : Sort the first page of a criteria query like the later ones
+* `genesis-messages` : Turn Genesis tracing on whenever the OpenTelemetry agent is attached
+* `genesis-pal-dataserver` : Keep the process state UP when a query is cancelled or disposed mid-batch
+* `genesis-router` : HTTP polling requests find the subscription they name
+* `genesis-router` : Ack a websocket MORE_ROWS or MORE_COLUMNS whose two source refs match
+* `genesis-router` : End HTTP polling subscriptions at the data server on timeout and logout
+* `genesis-router` : Reply to a PUT on an HTTP polling subscription and to a DELETE after it
+* `genesis-router` : Wait at most 1 second for each reply when building the OpenAPI spec
+
 #### 8.15.49
 
 ###### Performance improvements

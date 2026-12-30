@@ -1017,6 +1017,19 @@ This release contains [breaking changes](#breaking-changes-guidance). Further de
 
 ### Patch releases
 
+#### 10.0.7
+
+###### Fixes
+
+* `genesis-router` : Ack a websocket MORE_ROWS or MORE_COLUMNS whose two source refs match
+* `genesis-router` : End HTTP polling subscriptions at the data server on timeout and logout
+* `genesis-router` : Forward an event handler or request server named by its message type at the path its process serves
+* `genesis-router` : Forward multipart uploads to endpoints on other processes
+* `genesis-router` : Reply to a PUT on an HTTP polling subscription and to a DELETE after it
+* `genesis-router` : Send CORS headers with the router's refusals of an upload
+* `genesis-router` : Wait at most 1 second for each reply when building the OpenAPI spec
+* `genesis-spring-boot-entity-generation` : A Spring app starts when an indexed field's name holds a Spring Data keyword
+
 #### 10.0.6
 
 ###### Performance improvements
