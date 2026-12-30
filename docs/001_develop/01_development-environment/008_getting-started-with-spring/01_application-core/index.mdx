@@ -439,7 +439,9 @@ enabled once, cluster-wide:
 
 ```kotlin
 // *-router.kts
-httpProxyEnabled = true
+router {
+    httpProxyEnabled = true
+}
 ```
 
 There's no per-app registration and no port to configure on the router: the app publishes its
@@ -607,6 +609,10 @@ than the endpoint's own message. To accept larger files, raise `spring.servlet.m
 `max-request-size` if you set it). Other settings that configure Netty have no effect in this mode:
 the rest of `messaging.http`, `maxFrameSize`, `compression`, `allowExtensions`, `forceCloseTimeoutMillis` and
 `UseNettyThreadsForMessageProcessing`.
+
+`maxFrameSize` and `compression` are not set in an endpoint's `config { }` block, which has no `maxFrameSize` (it fails to compile there). Set them in the router's
+[`websocketServer { }`](/develop/server-capabilities/runtime-configuration/genesis-router/#websocketserver) block (`genesis-router.kts`). The rest of `messaging.http`, `allowExtensions` and `forceCloseTimeoutMillis` are set in the process's
+[network config YAML](/develop/server-capabilities/runtime-configuration/service-encryption/network-configuration-yaml/).
 
 **Differences from native mode**
 
